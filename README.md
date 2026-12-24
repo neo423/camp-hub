@@ -4,4 +4,6 @@
 
 這個儲存庫只放網站檔案，更新 `main` 分支後由 Cloudflare Pages 自動發佈，不需要建置。
 
+網站的資料連線走 `functions/api.js`。在 Cloudflare Pages 建立專案時，要先設定加密變數 `BACKEND_URL`，否則讀不到資料。
+
 營地名冊資料來源：交通部觀光署「[全台露營場資料](https://data.gov.tw/dataset/132066)」，依政府資料開放授權條款使用。
