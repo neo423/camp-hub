@@ -5,7 +5,7 @@ import { Icon } from '../ui.js';
 const LIFT = 5; // 山的高度誇大倍數，照實際比例幾乎看不出起伏
 const FOV = 0.5;
 const HOME = { yaw: -0.14, pitch: 0.98 };
-const ISLANDS = ['澎湖縣', '金門縣', '連江縣'];
+export const ISLANDS = ['澎湖縣', '金門縣', '連江縣'];
 const TERRAIN_VS = `#version 300 es
 in vec2 p; in vec2 k; in float w; uniform mat4 m; uniform float sel, up, asp; out vec2 uv; out float on, low;
 void main(){ uv = p; on = abs(k.y - sel) < .5 ? 1. : 0.; low = w;
@@ -95,7 +95,7 @@ function program(gl, vs, fs) {
   return new Proxy({ p }, { get: (o, k) => (k in o ? o[k] : (o[k] = gl.getUniformLocation(p, k))) });
 }
 
-function createMap(canvas, mesh, labels) {
+function createMap(canvas, mesh, labels, pin) {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true });
   if (!gl) throw new Error('webgl2');
   const land = program(gl, TERRAIN_VS, TERRAIN_FS); const dot = program(gl, DOT_VS, DOT_FS);
@@ -116,19 +116,20 @@ function createMap(canvas, mesh, labels) {
 
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let W = 1; let H = 1; let dpr = 1; let dots = 0; let sel = 0; let shown = 0; let counts = {}; let frame = 0; let dead = false;
-  const cam = { yaw: HOME.yaw - (calm ? 0 : 0.7), pitch: HOME.pitch, dist: 0, x: 0, z: 0, up: 0, mix: 0 };
-  let from = null; let to = null; let start = 0;
+  const cam = { yaw: HOME.yaw - (calm ? 0 : 0.7), pitch: HOME.pitch, dist: 0, x: 0, y: 0, z: 0, up: 0, mix: 0 };
+  let from = null; let to = null; let start = 0; let time = 850; let spot = null;
 
   const fit = () => Math.max(0.9 / (2 * Math.tan(FOV / 2)), 0.7 / (2 * Math.tan(FOV / 2) * (W / H)));
   const goal = (yaw) => {
-    if (!sel) return { yaw, pitch: HOME.pitch, dist: fit(), x: 0, z: 0, up: 0, mix: 0 };
+    if (!sel) return { yaw, pitch: HOME.pitch, dist: fit(), x: 0, y: 0, z: 0, up: 0, mix: 0 };
+    if (spot) return { yaw, pitch: 0.8, dist: 0.36 / (2 * Math.tan(FOV / 2)), x: (spot[0] - 0.5) * mesh.aspect, y: mesh.height(...spot), z: spot[1] - 0.5, up: 0, mix: 1 };
     const b = mesh.box[sel - 1];
     const span = Math.max((b.v1 - b.v0) * 1.15, ((b.u1 - b.u0) * mesh.aspect * 1.25) / Math.min(1.4, W / H), 0.16);
-    return { yaw, pitch: 0.86, dist: Math.min(fit(), (span * 1.35) / (2 * Math.tan(FOV / 2))), x: ((b.u0 + b.u1) / 2 - 0.5) * mesh.aspect, z: (b.v0 + b.v1) / 2 - 0.5, up: 0.012, mix: 1 };
+    return { yaw, pitch: 0.86, dist: Math.min(fit(), (span * 1.35) / (2 * Math.tan(FOV / 2))), x: ((b.u0 + b.u1) / 2 - 0.5) * mesh.aspect, y: 0, z: (b.v0 + b.v1) / 2 - 0.5, up: 0.012, mix: 1 };
   };
   const basis = () => {
     const { yaw, pitch, dist } = cam; const cp = Math.cos(pitch); const sp = Math.sin(pitch); const cy = Math.cos(yaw); const sy = Math.sin(yaw);
-    return { eye: [cam.x + dist * cp * sy, dist * sp, cam.z + dist * cp * cy], r: [cy, 0, -sy], u: [-sp * sy, cp, -sp * cy], b: [cp * sy, sp, cp * cy], f: 1 / Math.tan(FOV / 2) };
+    return { eye: [cam.x + dist * cp * sy, cam.y + dist * sp, cam.z + dist * cp * cy], r: [cy, 0, -sy], u: [-sp * sy, cp, -sp * cy], b: [cp * sy, sp, cp * cy], f: 1 / Math.tan(FOV / 2) };
   };
   const mul = (a, v) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
   const matrix = ({ eye, r, u, b, f }) => {
@@ -148,19 +149,24 @@ function createMap(canvas, mesh, labels) {
       const [x, y] = project(B, [(b.u - 0.5) * (mine ? 1 : 1.3) * mesh.aspect, mesh.height(b.u, b.v) + (mine ? cam.up : 0), b.v - 0.5]);
       const half = name.length * 7 + String(n).length * 4 + 6;
       const hit = placed.some((q) => Math.abs(q[0] - x) < q[2] + half && Math.abs(q[1] - y) < 24);
-      const show = (sel ? mine : n > 0) && !hit && x > half && x < W - half;
+      const show = !spot && (sel ? mine : n > 0) && !hit && x > half && x < W - half;
       if (show) placed.push([x, y, half]);
       el.style.opacity = show ? 1 : 0;
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       el.lastChild.textContent = n;
     });
+    pin.style.opacity = spot ? 1 : 0;
+    if (spot) {
+      const [x, y] = project(B, [(spot[0] - 0.5) * mesh.aspect, mesh.height(...spot) + cam.up, spot[1] - 0.5]);
+      pin.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
   };
   const ease = (t) => 1 - (1 - t) ** 3;
   const draw = (now) => {
     frame = 0;
     if (dead) return;
     if (to) {
-      const t = calm ? 1 : Math.min(1, (now - start) / 850); const e = ease(t);
+      const t = calm ? 1 : Math.min(1, (now - start) / time); const e = ease(t);
       Object.keys(to).forEach((k) => { cam[k] = from[k] + (to[k] - from[k]) * e; });
       if (t >= 1) { to = null; if (!sel) shown = 0; } else request();
     }
@@ -175,7 +181,7 @@ function createMap(canvas, mesh, labels) {
     drawLabels(B);
   };
   function request() { if (!frame && !dead) frame = requestAnimationFrame(draw); }
-  const fly = (yaw = cam.yaw) => { from = { ...cam }; to = goal(yaw); start = performance.now(); request(); };
+  const fly = (yaw = cam.yaw) => { time = spot ? 1400 : 850; from = { ...cam }; to = goal(yaw); start = performance.now(); request(); };
 
   const hit = (x, y) => {
     const B = basis(); const a = ((x / W) * 2 - 1) * (W / H) / B.f; const c = (1 - (y / H) * 2) / B.f;
@@ -205,8 +211,11 @@ function createMap(canvas, mesh, labels) {
       if (first) { Object.assign(cam, goal(cam.yaw)); fly(HOME.yaw); } else { to = null; Object.assign(cam, goal(cam.yaw)); request(); }
     },
     turn(by) { to = null; Object.assign(cam, goal(cam.yaw + by)); request(); },
-    select(name) {
-      const id = mesh.names.indexOf(name) + 1; if (id === sel) return;
+    // camp 有值就飛到那個營地；沒有座標的飛到縣市中間
+    select(name, camp) {
+      const id = mesh.names.indexOf(name) + 1; const was = spot;
+      spot = id && camp ? (camp.pos ? mesh.place(camp.pos) : [mesh.box[id - 1].u, mesh.box[id - 1].v]) : null;
+      if (id === sel && !spot && !was) return;
       sel = id; if (id) shown = id;
       if (cam.dist) fly(id ? cam.yaw : HOME.yaw);
     },
@@ -223,22 +232,24 @@ function createMap(canvas, mesh, labels) {
   };
 }
 
-// camps：符合其他條件的營地（不管縣市），用來點亮地圖上的燈
-export function TaiwanMap({ camps, county, onPick, onList }) {
-  const box = useRef(null); const canvas = useRef(null); const labels = useRef(null); const map = useRef(null); const drag = useRef(null);
+// camps：符合其他條件的營地（不管縣市），用來點亮地圖上的燈。spot：從清單點選的營地
+export function TaiwanMap({ camps, county, spot, onPick, onList, onClose, onFail }) {
+  const target = spot ? spot.county : county;
+  const box = useRef(null); const canvas = useRef(null); const labels = useRef(null); const pin = useRef(null); const map = useRef(null); const drag = useRef(null);
   const [mesh, setMesh] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => { let alive = true; loadTerrain().then((m) => alive && setMesh(m)).catch(() => alive && setFailed(true)); return () => { alive = false; }; }, []);
+  useEffect(() => { if (failed) onFail(); }, [failed]);
   useEffect(() => {
     if (!mesh) return undefined;
     const el = canvas.current; const lost = () => setFailed(true); let m;
-    try { m = createMap(el, mesh, labels.current); } catch { setFailed(true); return undefined; }
-    map.current = m; m.select(county); m.camps(camps); m.resize();
+    try { m = createMap(el, mesh, labels.current, pin.current); } catch { setFailed(true); return undefined; }
+    map.current = m; m.select(target, spot); m.camps(camps); m.resize();
     const watch = new ResizeObserver(() => m.resize()); watch.observe(el); el.addEventListener('webglcontextlost', lost);
     return () => { map.current = null; watch.disconnect(); el.removeEventListener('webglcontextlost', lost); m.destroy(); };
   }, [mesh]);
   useEffect(() => { if (map.current) map.current.camps(camps); }, [camps]);
-  useEffect(() => { if (map.current) map.current.select(county); }, [county]);
+  useEffect(() => { if (map.current) map.current.select(target, spot); }, [target, spot]);
 
   if (failed) return null; // 太舊的手機畫不出 3D，下面的縣市選單一樣能用
   const down = (e) => { drag.current = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false }; };
@@ -250,15 +261,19 @@ export function TaiwanMap({ camps, county, onPick, onList }) {
   const up = (e) => {
     const d = drag.current; drag.current = null; if (!d || d.moved || !map.current) return;
     const r = canvas.current.getBoundingClientRect(); const name = map.current.pick(e.clientX - r.left, e.clientY - r.top);
-    if (name) onPick(name === county ? 'all' : name);
+    if (name) onPick(name === county && !spot ? 'all' : name);
   };
   const count = (name) => camps.filter((c) => c.county === name).length;
   const islands = ISLANDS.map((name) => [name, count(name)]).filter(([name, n]) => n || name === county);
   return html`<section class="map3d" ref=${box} aria-label="台灣地圖">
     <canvas ref=${canvas} role="img" aria-label="3D 台灣地圖，點縣市看那裡的營地。也可以用下面的縣市選單。" class=${mesh ? 'on' : ''}
       onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${() => { drag.current = null; }}></canvas>
-    <div class="map-labels" aria-hidden="true" ref=${labels}>${mesh ? mesh.names.map((n) => html`<span key=${n} class=${n === county ? 'big' : ''}>${n.replace(/^(?!新竹|嘉義)(.*)[縣市]$/, '$1')}<i></i></span>`) : null}</div>
-    ${county === 'all' ? html`
+    <div class="map-labels" aria-hidden="true" ref=${labels}>${mesh ? mesh.names.map((n) => html`<span key=${n} class=${n === target ? 'big' : ''}>${n.replace(/^(?!新竹|嘉義)(.*)[縣市]$/, '$1')}<i></i></span>`) : null}</div>
+    <div class="map-pin" ref=${pin} aria-hidden="true"><i></i><b>${spot ? spot.name : ''}</b></div>
+    ${spot ? html`<div class="map-bar"><button type="button" class="btn sm" onClick=${onClose}><${Icon} name="chevron" cls="sm" />${county === 'all' ? '全台' : county}</button>
+        <button type="button" class="btn sm primary" onClick=${onList}>回到剛才的卡片</button></div>
+        <p class="sr" role="status">地圖已移到${spot.name}</p>${spot.pos ? null : html`<p class="map-note small">名冊沒有這個營地的座標，只標出${spot.county}。</p>`}`
+      : county === 'all' ? html`
       <div class="map-isles">${islands.map(([n, k]) => html`<button type="button" key=${n} class="btn sm" onClick=${() => onPick(n)}>${n.slice(0, 2)} ${k}</button>`)}</div>
       <p class="map-hint dim small">點縣市，左右滑可轉</p>`
       : html`<div class="map-bar"><button type="button" class="btn sm" onClick=${() => onPick('all')}><${Icon} name="chevron" cls="sm" />全台</button>

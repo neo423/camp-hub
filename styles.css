@@ -418,6 +418,16 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 .map-labels span { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 13px; font-weight: 700; opacity: 0; transition: opacity .2s; text-shadow: 0 0 3px #0a1216, 0 1px 8px #0a1216, 0 0 1px #0a1216; }
 .map-labels i { font-style: normal; font-weight: 600; margin-left: 4px; color: var(--lamp-ink); }
 .map-labels .big { font-size: 20px; }
+.map-box { scroll-margin-top: calc(var(--safe-t) + 72px); }
+.map-pin { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; }
+.map-pin i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--lamp); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255, 185, 92, .3), 0 2px 12px #000; }
+.map-pin b { position: absolute; left: 0; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: min(260px, 66vw); padding: 7px 13px; border-radius: 16px; background: rgba(16, 24, 30, .88); box-shadow: var(--rim); font-size: 15px; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.map-note { position: absolute; left: 16px; right: 16px; top: 8px; text-align: center; color: var(--lamp-ink); }
+.roster-item.tap { cursor: pointer; }
+.roster-item.active { box-shadow: var(--rim), inset 0 0 0 2px var(--lamp); }
+.spot { all: unset; cursor: pointer; display: inline-block; padding: 11px 0; margin: -11px 0; }
+.spot .icon { margin-left: 6px; vertical-align: -3px; color: var(--lamp); }
+.spot:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; border-radius: 6px; }
 .map-isles { position: absolute; left: 16px; bottom: 44px; display: grid; gap: 8px; justify-items: start; }
 .map-hint { position: absolute; left: 16px; right: 16px; bottom: 8px; pointer-events: none; }
 .map-bar { position: absolute; left: 16px; right: 16px; bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
