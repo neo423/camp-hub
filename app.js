@@ -191,7 +191,7 @@ function App() {
       <header class="topbar"><div class="topbar-in">
         <a class="brand" href="#/" aria-label="回首頁">
           <span class="brand-mark"><${Icon} name="tent" fill /></span>
-          <b>一起露營</b>
+          <b>一起露營趣</b>
         </a>
         <nav class="nav" aria-label="主要分頁">
           ${TABS.map((t) => html`<a key=${t.key} href=${t.href} aria-current=${current(t)}><${Icon} name=${t.icon} cls="sm" />${t.label}
