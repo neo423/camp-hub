@@ -244,7 +244,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 /* ---------- 首頁 ---------- */
 .home { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
 .hero { padding-top: calc(var(--photo) - 88px); display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
-.hero h1 { font-size: 36px; line-height: 1.2; text-shadow: 0 1px 18px rgba(0, 0, 0, .45); }
+.hero h1 { font-size: 36px; line-height: 1.2; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 1px 18px rgba(0, 0, 0, .45); }
 .hero .when { margin-top: 6px; font-size: 17px; text-shadow: 0 1px 10px rgba(0, 0, 0, .6); }
 .hero-card { display: flex; align-items: center; gap: 13px; min-height: 78px; padding: 13px 18px 13px 15px; border-radius: 28px; }
 .hero-card b, .hero-card .small { display: block; }

@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect, useRef, useCallback } from './vendor/htm-preact.js';
 import { api, isDemo, onState, stateVersion } from './api.js';
 import { AppCtx, GROUPS, Icon, TentArt, Avatar } from './ui.js';
-import { Home, activeRecord } from './views/home.js';
+import { Home, sceneOf } from './views/home.js';
 import { RecordForm, RecordDetail } from './views/record.js';
 import { IncidentForm, Incidents } from './views/incident.js';
 import { Audit, Rules, Settings, More } from './views/misc.js';
@@ -183,11 +183,11 @@ function App() {
     <span class="tab-ic"><${Icon} name=${t.icon} cls="lg" fill=${Boolean(current(t))} />${t.key === 'incidents' && openCount ? html`<span class="badge" aria-label=${`${openCount} 件未結案`}>${openCount}</span>` : null}</span>${t.label}</a>`;
 
   // 整個 App 的照片跟著帳篷狀態換；首頁看得到清晰版，其他頁只用霧面版當底
-  const active = state && activeRecord(state);
+  const scene = state ? sceneOf(state) : 'stored';
   return html`<${AppCtx.Provider} value=${ctx}>
-    <div class=${`shell ${FORMS.includes(route.name) ? 'form-mode' : ''}`} data-scene=${active ? active.status : 'stored'}>
+    <div class=${`shell ${FORMS.includes(route.name) ? 'form-mode' : ''}`} data-scene=${scene}>
       <div class="backdrop-photo"></div>
-      ${route.name === 'home' ? html`<div class="hero-photo" key=${active ? active.status : 'stored'}></div>` : null}
+      ${route.name === 'home' ? html`<div class="hero-photo" key=${scene}></div>` : null}
       <header class="topbar"><div class="topbar-in">
         <a class="brand" href="#/" aria-label="回首頁">
           <span class="brand-mark"><${Icon} name="tent" fill /></span>

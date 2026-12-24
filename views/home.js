@@ -11,55 +11,75 @@ const RECENT = 3; // 過去的紀錄先顯示幾筆
 const byStart = (a, b) => a.startDate.localeCompare(b.startDate);
 const shortDate = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8))}（${weekday(iso)}）`;
 
-function whereIsIt(state, active) {
-  const at = state.settings.custodian;
-  if (!active) return at ? `帳篷在${at}家` : '還沒設定帳篷放哪裡';
-  return {
-    picked_up: `${active.groupName}領走帳篷了`, in_use: `${active.groupName}正在用帳篷`,
-    pending_dry: `帳篷在${active.groupName}那裡晾乾`, pending_repair: '帳篷等待維修',
-  }[active.status];
-}
+const SOON = 14; // 幾天內有人要出發就開始倒數
+const crew = (r) => (r.recordType === 'all' ? '8 組一起去' : [r.groupName, ...r.companions].join('、'));
+const isIn = (r, who) => r.recordType === 'all' || r.groupName === who || r.companions.includes(who);
 
-function whenIsItFree(active, next) {
+// 忘了按「使用中」也沒關係：領走後到了出發日就算在露營
+const isOut = (r) => r.status === 'in_use' || (r.status === 'picked_up' && r.startDate <= today());
+
+const _ = '\u200b'; // 標題太長時只在這些地方換行，不會把地名拆開
+const NB = '\u00a0';
+// 首頁大標題：有人在用就說在哪，快出發了就倒數，都沒有就提醒有空檔
+export function headline(active, next, actor) {
   if (active) {
+    const { groupName: g, campsite: at, status, endDate } = active;
+    if (isOut(active)) {
+      if (endDate < today()) return { title: `帳篷還在${_}${g}那裡`, sub: `原定 ${shortDate(endDate)}回來，記得填歸還交接` };
+      return { title: at ? `${g}正在${_}${at.replace(/-/g, '-\u2060')}${_}露營` : `${g}正在露營`, sub: endDate === today() ? '今天回來' : `${shortDate(endDate)}回來` };
+    }
     return {
-      picked_up: active.campsite ? `準備去${active.campsite}` : '準備出發',
-      in_use: `${shortDate(active.endDate)}回來`,
-      pending_dry: `${shortDate(addDays(active.endDate, 5))}前晾乾，並通知保管人`,
-      pending_repair: '修好並拍照確認後，才能再借出',
-    }[active.status];
+      picked_up: { title: `${g}${_}領走帳篷了`, sub: at ? `準備去${at}` : '準備出發' },
+      pending_dry: { title: `帳篷在${g}那裡${_}晾乾`, sub: `${shortDate(addDays(endDate, 5))}前晾乾，並通知保管人` },
+      pending_repair: { title: '帳篷等待維修', sub: '修好並拍照確認後，才能再借出' },
+    }[status];
   }
-  if (!next) return '接下來都空著，想去就訂。';
-  const d = daysUntil(next.startDate);
-  if (d <= 0) return `今天輪到${next.groupName}，帳篷還沒領走`;
-  if (d === 1) return `明天${next.groupName}要出發`;
-  return `到 ${shortDate(addDays(next.startDate, -1))}都空著`;
+  const d = next ? daysUntil(next.startDate) : Infinity;
+  if (d > SOON) {
+    return { title: '這週末帳篷空著', sub: next ? `到 ${shortDate(addDays(next.startDate, -1))}都可以預約` : '接下來都空著，想去就訂' };
+  }
+  if (d < 0) return { title: `輪到${next.groupName}用帳篷`, sub: '還沒登記領取，拿到後記得填領取交接' };
+  const who = !actor || isIn(next, actor) ? '' : next.recordType === 'multi' ? `${next.groupName}他們` : next.groupName;
+  return {
+    title: d === 0 ? `${who}${_}今天去露營` : d === 1 ? `${who}${_}明天去露營` : `${who}${_}再${NB}${d}${NB}天${_}去露營`,
+    sub: [crew(next), next.campsite].filter(Boolean).join('，'),
+  };
 }
 
 // 帳篷現在在誰手上：在外面的優先，同時有好幾筆就看最近出發的
-export function activeRecord(state) {
+function activeRecord(state) {
   return state.records.filter((r) => ACTIVE.includes(r.status)).sort((a, b) => byStart(b, a))[0];
 }
 
-function HeroCard({ r, active }) {
+// 首圖要用哪一張照片
+export function sceneOf(state) {
+  const r = activeRecord(state);
+  return !r ? 'stored' : isOut(r) ? 'in_use' : r.status;
+}
+
+function HeroCard({ r, active, home }) {
   const d = daysUntil(r.startDate);
   return html`<a class="hero-card" href=${`#/r/${r.id}`}>
     <${Avatar} group=${r.groupName} size="lg" />
     <span class="grow"><span class="dim small">${active ? '這一趟' : '下一組'}</span>
       <b>${r.groupName}，${fmtRange(r.startDate, r.endDate)}</b>
-      ${r.campsite ? html`<span class="dim small truncate">${r.campsite}</span>` : null}</span>
-    ${!active && d > 0 ? html`<span class="count small"><strong>${d}</strong>天後</span>` : html`<${Icon} name="chevron" cls="sm" />`}
+      ${home ? html`<span class="dim small">帳篷在${home}家</span>`
+        : active && r.companions.length ? html`<span class="dim small truncate">和${r.companions.join('、')}</span>` : null}</span>
+    ${!active && d > SOON ? html`<span class="count small"><strong>${d}</strong>天後</span>` : html`<${Icon} name="chevron" cls="sm" />`}
   </a>`;
 }
 
-function Hero({ state }) {
+function Hero({ state, actor }) {
   const active = activeRecord(state);
   const next = state.records.filter((r) => r.status === 'reserved' && r.endDate >= today()).sort(byStart)[0];
   const shown = active || next;
+  const home = state.settings.custodian;
+  const { title, sub } = headline(active, next, actor);
   return html`<section class="hero" aria-label="帳篷現在的狀態">
-    <div><h1>${whereIsIt(state, active)}</h1><p class="when">${whenIsItFree(active, next)}</p></div>
-    ${shown ? html`<${HeroCard} r=${shown} active=${Boolean(active)} />` : null}
-    ${!state.settings.custodian ? html`<a class="hero-card" href="#/settings"><b class="grow">設定帳篷放在誰家</b><${Icon} name="chevron" cls="sm" /></a>` : null}
+    <div><h1>${title}</h1><p class="when">${sub}</p></div>
+    ${shown ? html`<${HeroCard} r=${shown} active=${Boolean(active)} home=${active ? '' : home} />` : null}
+    ${!shown && home ? html`<a class="hero-card" href="#/settings"><${Avatar} group=${home} size="lg" /><b class="grow">帳篷在${home}家</b><${Icon} name="chevron" cls="sm" /></a>` : null}
+    ${!home ? html`<a class="hero-card" href="#/settings"><b class="grow">設定帳篷放在誰家</b><${Icon} name="chevron" cls="sm" /></a>` : null}
   </section>`;
 }
 
@@ -143,9 +163,9 @@ function Trips({ state }) {
 }
 
 export function Home() {
-  const { state } = useApp();
+  const { state, actor } = useApp();
   return html`<div class="home">
-    <${Hero} state=${state} />
+    <${Hero} state=${state} actor=${actor} />
     <${Todo} state=${state} />
     <${Calendar} records=${state.records} />
     <div class="stack loose trips"><${Trips} state=${state} /></div>
