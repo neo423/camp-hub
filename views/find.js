@@ -10,8 +10,9 @@ import { searchRoster, findListed, toCampsite, rosterMapUrl, reviewsUrl, isBooki
 const PAGE = 30;
 const NO_FILTER = { query: '', county: 'all', altitude: 'all', legalOnly: false, limit: PAGE };
 
-// 離開再回來時保留剛才的搜尋條件
+// 每次進來都從乾淨的地圖開始；只有從卡片點進口袋名單再返回時，才還原剛才的條件
 let lastFilter = NO_FILTER;
+let keepFilter = false;
 
 function RosterItem({ camp, updated, onSpot, active }) {
   const { state } = useApp();
@@ -33,7 +34,7 @@ function RosterItem({ camp, updated, onSpot, active }) {
     </div>
     <div class="row wrap">
       ${listed
-        ? html`<a class="btn sm" href=${`#/camp/${listed.id}`}><${Icon} name="check" cls="sm" />已在口袋名單</a>`
+        ? html`<a class="btn sm" href=${`#/camp/${listed.id}`} onClick=${() => { keepFilter = true; }}><${Icon} name="check" cls="sm" />已在口袋名單</a>`
         : html`<button type="button" class="btn primary sm" disabled=${action.busy} onClick=${add}><${Icon} name="plus" cls="sm" />${action.busy ? '加入中…' : '加入口袋名單'}</button>`}
       <${ExtLink} href=${reviewsUrl(camp.name, camp.county + camp.town)} icon="camera">評價和照片<//>
       <${ExtLink} href=${rosterMapUrl(camp)} icon="share">Google 地圖<//>
@@ -47,7 +48,7 @@ function RosterItem({ camp, updated, onSpot, active }) {
 export function FindCamps() {
   const [roster, setRoster] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [filter, setFilterState] = useState(lastFilter);
+  const [filter, setFilterState] = useState(() => { if (!keepFilter) lastFilter = NO_FILTER; keepFilter = false; return lastFilter; });
   const [spot, setSpot] = useState(null);
   const [noMap, setNoMap] = useState(false);
   const card = useRef(null);
@@ -66,6 +67,7 @@ export function FindCamps() {
   const camps = roster ? roster.camps : [];
   const { query, county, altitude, legalOnly, limit } = filter;
   const results = useRef(null);
+  const asked = Boolean(query.trim()) || county !== 'all' || altitude !== 'all';
   const counties = useMemo(() => C.COUNTIES.filter((x) => x === county || camps.some((c) => c.county === x)), [roster, county]);
   const anywhere = useMemo(() => searchRoster(camps, { query, altitude, legalOnly }, C.COUNTIES), [roster, query, altitude, legalOnly]);
   const found = useMemo(() => (county === 'all' ? anywhere : anywhere.filter((c) => c.county === county)), [anywhere, county]);
@@ -97,15 +99,15 @@ export function FindCamps() {
         <div class="row wrap between">
           <button type="button" class="chip plain" aria-pressed=${String(legalOnly)} onClick=${() => setFilter({ legalOnly: !legalOnly })}>
             <${Icon} name="shield" cls="sm" />只看合法營地</button>
-          <span class="dim small" role="status">找到 ${found.length} 個營地</span>
+          <span class="dim small" role="status">${asked ? '找到' : '全台'} ${found.length.toLocaleString('zh-TW')} 個營地</span>
         </div>
       </div>
-      ${found.length === 0 ? html`<${Empty} title="名冊裡找不到"
+      ${!asked ? html`<p class="dim find-start">點地圖上的縣市、搜尋名稱，或選海拔，就會列出營地。</p>` : found.length === 0 ? html`<${Empty} title="名冊裡找不到"
           desc="官方名冊不一定收錄每個營地。換個關鍵字，或到口袋名單自己新增。" />
         <button type="button" class="btn" onClick=${() => setFilter(NO_FILTER)}>清除搜尋條件</button>`
         : html`<div class="list">${found.slice(0, limit).map((c) => html`<${RosterItem} key=${c.county + c.name} camp=${c} updated=${roster.updated} active=${spot === c}
             onSpot=${noMap || ISLANDS.includes(c.county) ? null : showSpot} />`)}</div>`}
-      ${found.length > limit ? html`<button type="button" class="btn" onClick=${() => setFilter({ limit: limit + PAGE })}>再顯示 ${Math.min(PAGE, found.length - limit)} 個</button>` : null}
+      ${asked && found.length > limit ? html`<button type="button" class="btn" onClick=${() => setFilter({ limit: limit + PAGE })}>再顯示 ${Math.min(PAGE, found.length - limit)} 個</button>` : null}
       <p class="dim tiny">資料來源：<a href=${roster.sourceUrl} target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${roster.source}</a>（${fmtDate(roster.updated)}）。海拔是用座標查地形資料估算的，可能差幾十公尺${altitude !== 'all' ? '；少數沒有座標的營地不會列出來' : ''}。是否合法、是否營業請以主管機關和營地公告為準。</p>`;
   }
 

@@ -418,6 +418,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 .map-labels span { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 13px; font-weight: 700; opacity: 0; transition: opacity .2s; text-shadow: 0 0 3px #0a1216, 0 1px 8px #0a1216, 0 0 1px #0a1216; }
 .map-labels i { font-style: normal; font-weight: 600; margin-left: 4px; color: var(--lamp-ink); }
 .map-labels .big { font-size: 20px; }
+.find-start { text-align: center; padding: 14px 0 6px; }
 .map-box { scroll-margin-top: calc(var(--safe-t) + 72px); }
 .map-pin { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; }
 .map-pin i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--lamp); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255, 185, 92, .3), 0 2px 12px #000; }
