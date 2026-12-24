@@ -1,13 +1,14 @@
 // 找營地：搜尋觀光署的官方營地名冊，一鍵加入口袋名單
-import { html, useState, useEffect, useMemo } from '../vendor/htm-preact.js';
+import { html, useState, useEffect, useMemo, useRef } from '../vendor/htm-preact.js';
 import { api } from '../api.js';
 import { C, useApp, useAction, fmtDate, Icon, PageHead, Empty } from '../ui.js';
 import { campList, CampTabs, ExtLink } from './camps.js';
 import { loadRoster } from './pick.js';
-import { searchRoster, findListed, toCampsite, rosterMapUrl, reviewsUrl, isBooking } from '../roster.js';
+import { TaiwanMap } from './map.js';
+import { searchRoster, findListed, toCampsite, rosterMapUrl, reviewsUrl, isBooking, ALTITUDES } from '../roster.js';
 
 const PAGE = 30;
-const NO_FILTER = { query: '', county: 'all', legalOnly: false, limit: PAGE };
+const NO_FILTER = { query: '', county: 'all', altitude: 'all', legalOnly: false, limit: PAGE };
 
 // 離開再回來時保留剛才的搜尋條件
 let lastFilter = NO_FILTER;
@@ -23,7 +24,7 @@ function RosterItem({ camp, updated }) {
       <h3>${camp.name}</h3>
       <div class="row wrap">
         <span class=${`tag ${camp.legal ? 'ok' : 'warn'}`}>${camp.legal ? '符合法規' : '違反法規'}</span>
-        <span class="dim small">${camp.county}${camp.town}</span>
+        <span class="dim small">${camp.county}${camp.town}${camp.alt != null ? `・海拔約 ${camp.alt.toLocaleString('zh-TW')} 公尺` : ''}</span>
         ${camp.status ? html`<span class="tag">${camp.status}</span>` : null}
       </div>
       ${camp.address ? html`<p class="dim small addr">${camp.address}</p>` : null}
@@ -56,9 +57,12 @@ export function FindCamps() {
   useEffect(load, []);
 
   const camps = roster ? roster.camps : [];
-  const { query, county, legalOnly, limit } = filter;
-  const counties = useMemo(() => C.COUNTIES.filter((x) => camps.some((c) => c.county === x)), [roster]);
-  const found = useMemo(() => searchRoster(camps, { query, county, legalOnly }, C.COUNTIES), [roster, query, county, legalOnly]);
+  const { query, county, altitude, legalOnly, limit } = filter;
+  const results = useRef(null);
+  const counties = useMemo(() => C.COUNTIES.filter((x) => x === county || camps.some((c) => c.county === x)), [roster, county]);
+  const anywhere = useMemo(() => searchRoster(camps, { query, altitude, legalOnly }, C.COUNTIES), [roster, query, altitude, legalOnly]);
+  const found = useMemo(() => (county === 'all' ? anywhere : anywhere.filter((c) => c.county === county)), [anywhere, county]);
+  const showList = () => results.current.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
   let body;
   if (failed) {
@@ -68,12 +72,16 @@ export function FindCamps() {
     body = html`<div class="stack" aria-label="載入名冊中"><div class="skeleton" style="height:120px"></div><div class="skeleton" style="height:120px"></div></div>`;
   } else {
     body = html`
-      <div class="filters">
-        <div class="grid2">
+      <${TaiwanMap} camps=${anywhere} county=${county} onPick=${(x) => setFilter({ county: x })} onList=${showList} />
+      <div class="filters" ref=${results}>
+        <div class="find-filter">
           <label class="search"><span class="sr">搜尋官方名冊</span><${Icon} name="search" cls="sm" />
             <input type="search" class="input" placeholder="搜尋名稱、鄉鎮或地址" value=${query} onInput=${(e) => setFilter({ query: e.target.value })} /></label>
           <select class="input" aria-label="依縣市篩選" value=${county} onChange=${(e) => setFilter({ county: e.target.value })}>
             <option value="all">全部縣市</option>${counties.map((x) => html`<option key=${x} value=${x}>${x}</option>`)}
+          </select>
+          <select class="input" aria-label="依海拔篩選" value=${altitude} onChange=${(e) => setFilter({ altitude: e.target.value })}>
+            <option value="all">全部海拔</option>${ALTITUDES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
           </select>
         </div>
         <div class="row wrap between">
@@ -87,11 +95,11 @@ export function FindCamps() {
         <button type="button" class="btn" onClick=${() => setFilter(NO_FILTER)}>清除搜尋條件</button>`
         : html`<div class="list">${found.slice(0, limit).map((c) => html`<${RosterItem} key=${c.county + c.name} camp=${c} updated=${roster.updated} />`)}</div>`}
       ${found.length > limit ? html`<button type="button" class="btn" onClick=${() => setFilter({ limit: limit + PAGE })}>再顯示 ${Math.min(PAGE, found.length - limit)} 個</button>` : null}
-      <p class="dim tiny">資料來源：<a href=${roster.sourceUrl} target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${roster.source}</a>（${fmtDate(roster.updated)}）。是否合法、是否營業請以主管機關和營地公告為準。</p>`;
+      <p class="dim tiny">資料來源：<a href=${roster.sourceUrl} target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${roster.source}</a>（${fmtDate(roster.updated)}）。海拔是用座標查地形資料估算的，可能差幾十公尺${altitude !== 'all' ? '；少數沒有座標的營地不會列出來' : ''}。是否合法、是否營業請以主管機關和營地公告為準。</p>`;
   }
 
   return html`<div class="stack">
-    <${PageHead} title="營地" desc="搜尋觀光署登記的全台露營場，看中的就加進口袋名單。" />
+    <${PageHead} title="營地" desc="點地圖或搜尋，看中的加進口袋名單。" />
     <${CampTabs} current="find" />
     ${body}
   </div>`;

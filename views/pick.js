@@ -1,7 +1,7 @@
 // 挑營地的彈出選單：預約和新增營地共用，資料來自口袋名單與觀光署名冊
 import { html, useState, useEffect, useMemo, useRef } from '../vendor/htm-preact.js';
 import { C, fmtDate, Icon } from '../ui.js';
-import { searchRoster, findListed } from '../roster.js';
+import { searchRoster, findListed, ALTITUDES } from '../roster.js';
 
 const PAGE = 30;
 
@@ -32,6 +32,7 @@ export function CampSheet({ list, adding, onPick, onCustom, onClose }) {
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [county, setCounty] = useState('all');
+  const [altitude, setAltitude] = useState('all');
   const [limit, setLimit] = useState(PAGE);
   const sheet = useRef(null);
   const load = () => { setFailed(false); loadRoster().then(setRoster).catch(() => setFailed(true)); };
@@ -52,11 +53,11 @@ export function CampSheet({ list, adding, onPick, onCustom, onClose }) {
 
   const camps = roster ? roster.camps : [];
   const text = query.trim();
-  const asked = Boolean(text) || county !== 'all';
+  const asked = Boolean(text) || county !== 'all' || altitude !== 'all';
   const pocket = useMemo(() => (adding ? [] : searchRoster(
-    list.map((c) => ({ ...c, town: '', legal: true })), { query, county }, C.COUNTIES)), [list, adding, query, county]);
-  const found = useMemo(() => (asked ? searchRoster(camps, { query, county }, C.COUNTIES)
-    .map((c) => ({ c, listed: Boolean(findListed(list, c)) })).filter((x) => adding || !x.listed) : []), [roster, list, adding, query, county]);
+    list.map((c) => ({ ...c, town: '', legal: true, alt: c.altitude })), { query, county, altitude }, C.COUNTIES)), [list, adding, query, county, altitude]);
+  const found = useMemo(() => (asked ? searchRoster(camps, { query, county, altitude }, C.COUNTIES)
+    .map((c) => ({ c, listed: Boolean(findListed(list, c)) })).filter((x) => adding || !x.listed) : []), [roster, list, adding, query, county, altitude]);
   const search = (patch) => { setLimit(PAGE); patch(); };
 
   return html`<div class="backdrop" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -67,6 +68,8 @@ export function CampSheet({ list, adding, onPick, onCustom, onClose }) {
           <input type="search" class="input" placeholder="名稱或鄉鎮" value=${query} onInput=${(e) => search(() => setQuery(e.target.value))} /></label>
         <select class="input" aria-label="依縣市篩選" value=${county} onChange=${(e) => search(() => setCounty(e.target.value))}>
           <option value="all">全部縣市</option>${C.COUNTIES.map((x) => html`<option key=${x} value=${x}>${x}</option>`)}</select>
+        <select class="input" aria-label="依海拔篩選" value=${altitude} onChange=${(e) => search(() => setAltitude(e.target.value))}>
+          <option value="all">全部海拔</option>${ALTITUDES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}</select>
       </div>
       <div class="pick-list">
         ${pocket.length ? html`<h3 class="section-title">口袋名單</h3><div class="lines">
@@ -74,9 +77,9 @@ export function CampSheet({ list, adding, onPick, onCustom, onClose }) {
         ${failed ? html`<div class="empty"><b>名冊載入失敗</b><p class="small">請檢查網路後再試。</p>
             <button type="button" class="btn sm" onClick=${load}>重新載入</button></div>`
           : !roster ? html`<div class="skeleton" style="height:180px" aria-label="載入名冊中"></div>`
-          : !asked ? html`<p class="dim">輸入名稱，或先選縣市，就會列出全台 ${roster.camps.length.toLocaleString('zh-TW')} 個營地。</p>`
+          : !asked ? html`<p class="dim">輸入名稱，或先選縣市、海拔，就會列出全台 ${roster.camps.length.toLocaleString('zh-TW')} 個營地。</p>`
           : found.length ? html`<h3 class="section-title">官方名冊 <span class="dim small" role="status">${found.length} 個</span></h3><div class="lines">
-              ${found.slice(0, limit).map(({ c, listed }) => html`<${CampRow} key=${c.county + c.town + c.name} camp=${c} where=${`${c.county}${c.town}`} disabled=${listed}
+              ${found.slice(0, limit).map(({ c, listed }) => html`<${CampRow} key=${c.county + c.town + c.name} camp=${c} where=${`${c.county}${c.town}${c.alt != null ? `・${c.alt.toLocaleString('zh-TW')} m` : ''}`} disabled=${listed}
                 tag=${listed ? '已在名單' : c.legal ? '符合法規' : '違反法規'} tone=${listed ? '' : c.legal ? 'ok' : 'warn'} onPick=${() => onPick(c, roster)} />`)}</div>
             ${found.length > limit ? html`<button type="button" class="btn" onClick=${() => setLimit(limit + PAGE)}>再顯示 ${Math.min(PAGE, found.length - limit)} 個</button>` : null}`
           : pocket.length ? null : html`<p class="dim">名冊裡找不到，官方不一定收錄每個營地。</p>`}

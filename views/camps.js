@@ -187,8 +187,8 @@ export function CampForm({ camp }) {
   const done = (id) => go(id ? `/camp/${id}` : '/camps');
   // 名冊有的欄位才帶入，自己填的評分、營位大小和備註都留著
   const fill = (c, roster) => {
-    const { name, county, address, phone, mapUrl, bookingUrl, website, note } = toCampsite(c, campList(state), roster.updated);
-    set({ name, county, address, phone, mapUrl, bookingUrl, website, note: form.note.trim() && !form.note.startsWith('觀光署名冊') ? form.note : note });
+    const { name, county, address, phone, altitude, mapUrl, bookingUrl, website, note } = toCampsite(c, campList(state), roster.updated);
+    set({ name, county, address, phone, altitude: String(altitude), mapUrl, bookingUrl, website, note: form.note.trim() && !form.note.startsWith('觀光署名冊') ? form.note : note });
     setPicking(false);
   };
   const save = async () => {

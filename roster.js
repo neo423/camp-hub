@@ -20,13 +20,20 @@ export function reviewsUrl(name, place) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
+// 海拔分段：含下限、不含上限。名冊的海拔是用座標查地形估出來的，沒有座標的營地不會出現在分段裡
+export const ALTITUDES = [
+  ['0-300', '300 公尺以下'], ['300-500', '300–500 公尺'], ['500-800', '500–800 公尺'], ['800-1000', '800–1,000 公尺'], ['1000-9999', '1,000 公尺以上'],
+];
+
 // 關鍵字用空白隔開，每一個都要符合。合法的排前面，再依縣市（由北到南）、名稱排序
-export function searchRoster(camps, { query = '', county = 'all', legalOnly = false }, countyOrder) {
+export function searchRoster(camps, { query = '', county = 'all', altitude = 'all', legalOnly = false }, countyOrder) {
+  const [low, high] = altitude === 'all' ? [] : altitude.split('-').map(Number);
   const words = norm(query).split(/\s+/).filter(Boolean);
   const rank = new Map(countyOrder.map((x, i) => [x, i]));
   return camps.filter((c) => {
     if (county !== 'all' && c.county !== county) return false;
     if (legalOnly && !c.legal) return false;
+    if (altitude !== 'all' && !(c.alt >= low && c.alt < high)) return false;
     if (!words.length) return true;
     const text = norm([c.name, c.county, c.town, c.address].join(' '));
     return words.every((w) => text.includes(w));
@@ -53,12 +60,13 @@ export function toCampsite(c, list, updated) {
     county: c.county,
     address: c.address || c.county + c.town,
     phone, // 詳情頁會做成撥號連結，只能放一支；其他支寫進備註
-    altitude: '', visit: 'want', rating: 0, tentFit: '', pitchSize: '', capacity: '',
+    altitude: c.alt ?? '', visit: 'want', rating: 0, tentFit: '', pitchSize: '', capacity: '',
     mapUrl: c.pos ? rosterMapUrl(c) : '',
     bookingUrl: booking ? c.url : '',
     website: c.url && !booking ? c.url : '',
     note: [
       `觀光署名冊（${updated}）：${c.legal ? '符合' : '違反'}相關法規`,
+      c.alt != null ? '海拔由地形資料估算' : '',
       morePhones.length ? `其他電話：${morePhones.join('、')}` : '',
     ].filter(Boolean).join('\n'),
   };
