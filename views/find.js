@@ -1,0 +1,107 @@
+// 找營地：搜尋觀光署的官方營地名冊，一鍵加入口袋名單
+import { html, useState, useEffect, useMemo } from '../vendor/htm-preact.js';
+import { api } from '../api.js';
+import { C, useApp, useAction, fmtDate, Icon, PageHead, Empty } from '../ui.js';
+import { campList, CampTabs, ExtLink } from './camps.js';
+import { searchRoster, findListed, toCampsite, rosterMapUrl, isBooking } from '../roster.js';
+
+const PAGE = 30;
+const NO_FILTER = { query: '', county: 'all', legalOnly: false, limit: PAGE };
+
+let rosterPromise = null;
+function loadRoster() {
+  if (!rosterPromise) {
+    rosterPromise = fetch('./data/roster.json').then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }).catch((e) => { rosterPromise = null; throw e; }); // 失敗不留著，才能重試
+  }
+  return rosterPromise;
+}
+
+// 離開再回來時保留剛才的搜尋條件
+let lastFilter = NO_FILTER;
+
+function RosterItem({ camp, updated }) {
+  const { state } = useApp();
+  const action = useAction();
+  const list = campList(state);
+  const listed = findListed(list, camp);
+  const add = () => action.run((actorGroup) => api.createCampsite({ ...toCampsite(camp, list, updated), actorGroup }), '已加入口袋名單');
+  return html`<article class="roster-item">
+    <div class="stack tight">
+      <h3>${camp.name}</h3>
+      <div class="row wrap">
+        <span class=${`tag ${camp.legal ? 'ok' : 'warn'}`}>${camp.legal ? '符合法規' : '違反法規'}</span>
+        <span class="dim small">${camp.county}${camp.town}</span>
+        ${camp.status ? html`<span class="tag">${camp.status}</span>` : null}
+      </div>
+      ${camp.address ? html`<p class="dim small addr">${camp.address}</p>` : null}
+    </div>
+    <div class="row wrap">
+      ${listed
+        ? html`<a class="btn sm" href=${`#/camp/${listed.id}`}><${Icon} name="check" cls="sm" />已在口袋名單</a>`
+        : html`<button type="button" class="btn primary sm" disabled=${action.busy} onClick=${add}><${Icon} name="plus" cls="sm" />${action.busy ? '加入中…' : '加入口袋名單'}</button>`}
+      <${ExtLink} href=${rosterMapUrl(camp)} icon="pin">地圖<//>
+      ${camp.url ? html`<${ExtLink} href=${camp.url} icon="share">${isBooking(camp.url) ? '訂位頁' : '網站'}<//>` : null}
+      ${(camp.phones || []).map((p) => html`<a class="btn sm" key=${p} href=${`tel:${p}`}><${Icon} name="phone" cls="sm" />${p}</a>`)}
+    </div>
+    ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
+  </article>`;
+}
+
+export function FindCamps() {
+  const [roster, setRoster] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilterState] = useState(lastFilter);
+  const setFilter = (patch) => {
+    lastFilter = { ...filter, limit: PAGE, ...patch };
+    setFilterState(lastFilter);
+  };
+  const load = () => {
+    setFailed(false);
+    loadRoster().then(setRoster).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
+
+  const camps = roster ? roster.camps : [];
+  const { query, county, legalOnly, limit } = filter;
+  const counties = useMemo(() => C.COUNTIES.filter((x) => camps.some((c) => c.county === x)), [roster]);
+  const found = useMemo(() => searchRoster(camps, { query, county, legalOnly }, C.COUNTIES), [roster, query, county, legalOnly]);
+
+  let body;
+  if (failed) {
+    body = html`<div class="empty"><b>名冊載入失敗</b><p class="small">請檢查網路後再試。</p>
+      <button type="button" class="btn primary sm" onClick=${load}>重新載入</button></div>`;
+  } else if (!roster) {
+    body = html`<div class="stack" aria-label="載入名冊中"><div class="skeleton" style="height:120px"></div><div class="skeleton" style="height:120px"></div></div>`;
+  } else {
+    body = html`
+      <div class="filters">
+        <div class="grid2">
+          <label class="search"><span class="sr">搜尋官方名冊</span><${Icon} name="search" cls="sm" />
+            <input type="search" class="input" placeholder="搜尋名稱、鄉鎮或地址" value=${query} onInput=${(e) => setFilter({ query: e.target.value })} /></label>
+          <select class="input" aria-label="依縣市篩選" value=${county} onChange=${(e) => setFilter({ county: e.target.value })}>
+            <option value="all">全部縣市</option>${counties.map((x) => html`<option key=${x} value=${x}>${x}</option>`)}
+          </select>
+        </div>
+        <div class="row wrap between">
+          <button type="button" class="chip plain" aria-pressed=${String(legalOnly)} onClick=${() => setFilter({ legalOnly: !legalOnly })}>
+            <${Icon} name="shield" cls="sm" />只看合法營地</button>
+          <span class="dim small" role="status">找到 ${found.length} 個營地</span>
+        </div>
+      </div>
+      ${found.length === 0 ? html`<${Empty} title="名冊裡找不到"
+          desc="官方名冊不一定收錄每個營地。換個關鍵字，或到口袋名單自己新增。" />
+        <button type="button" class="btn" onClick=${() => setFilter(NO_FILTER)}>清除搜尋條件</button>`
+        : html`<div class="list">${found.slice(0, limit).map((c) => html`<${RosterItem} key=${c.county + c.name} camp=${c} updated=${roster.updated} />`)}</div>`}
+      ${found.length > limit ? html`<button type="button" class="btn" onClick=${() => setFilter({ limit: limit + PAGE })}>再顯示 ${Math.min(PAGE, found.length - limit)} 個</button>` : null}
+      <p class="dim tiny">資料來源：<a href=${roster.sourceUrl} target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${roster.source}</a>（${fmtDate(roster.updated)}）。是否合法、是否營業請以主管機關和營地公告為準。</p>`;
+  }
+
+  return html`<div class="stack">
+    <${PageHead} icon="search" title="找營地" desc="搜尋觀光署登記的全台露營場，看中的一鍵加進口袋名單。" />
+    <${CampTabs} current="find" />
+    ${body}
+  </div>`;
+}

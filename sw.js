@@ -1,0 +1,33 @@
+// 離線外殼：畫面檔案走「網路優先、失敗才用快取」，所以更新後不會卡在舊版。
+// 資料請求（Google Apps Script）不經過這裡的快取。
+const CACHE = 'tent-shell-v6';
+const SHELL = [
+  './', './index.html', './styles.css', './config.js', './core.js', './demo-seed.js', './app.js', './api.js', './ui.js',
+  './views/home.js', './views/record.js', './views/incident.js', './views/misc.js', './views/camps.js', './views/find.js', './roster.js', './data/roster.json', './vendor/htm-preact.js',
+  './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(
+    fetch(request).then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html'))),
+  );
+});
