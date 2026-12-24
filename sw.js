@@ -1,10 +1,10 @@
 // 離線外殼：畫面檔案走「網路優先、失敗才用快取」，所以更新後不會卡在舊版。
 // 首頁只快取 './'：Cloudflare Pages 會把 /index.html 轉址到 /，轉址過的回應不能拿來離線開頁。
 // 資料請求（/api）用 POST 送出，不經過這裡的快取。
-const CACHE = 'tent-shell-v11';
+const CACHE = 'tent-shell-v12';
 const SHELL = [
   './', './styles.css', './config.js', './core.js', './demo-seed.js', './app.js', './api.js', './ui.js', './icons.js',
-  './views/home.js', './views/record.js', './views/incident.js', './views/misc.js', './views/camps.js', './views/find.js', './roster.js', './data/roster.json', './vendor/htm-preact.js',
+  './views/home.js', './views/record.js', './views/incident.js', './views/misc.js', './views/camps.js', './views/find.js', './views/pick.js', './roster.js', './data/roster.json', './vendor/htm-preact.js',
   './manifest.webmanifest', './icons/icon-192.png', './photos/stored-m.webp', './photos/stored-b.webp',
 ];
 

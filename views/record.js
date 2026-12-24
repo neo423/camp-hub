@@ -6,6 +6,7 @@ import {
   Icon, Avatar, StatusPill, Field, PageHead, StepHead, GroupChips, GroupSelect, ConfirmBar, PhotoGrid, PhotoPicker,
 } from '../ui.js';
 import { IncidentCard } from './incident.js';
+import { CampSheet, placeName } from './pick.js';
 
 // ---------- 預約表單 ----------
 
@@ -23,7 +24,8 @@ export function RecordForm({ record, presetDate, presetCampsite }) {
   const [confirm, setConfirm] = useState([]);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const excludeId = record ? record.id : null;
-  const campNames = (state.campsites || []).map((c) => c.name).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const [picking, setPicking] = useState(false);
+  const setCamp = (campsite) => { set({ campsite }); setPicking(false); };
   const overlaps = useMemo(() => {
     if (!form.startDate || !form.endDate || form.endDate < form.startDate) return [];
     return state.records.filter((r) => r.id !== excludeId && r.status !== 'cancelled' && r.status !== 'returned'
@@ -91,9 +93,8 @@ export function RecordForm({ record, presetDate, presetCampsite }) {
     <section class="block">
       <${StepHead} title="去哪裡？" />
       <div class="stack">
-        <${Field} label="營地" hint=${campNames.length ? '可以從口袋名單選，也可以直接打。' : undefined}>
-          <input class="input" maxlength="120" list="camp-names" autocomplete="off" placeholder="例：苗栗泰安 ○○營區" value=${form.campsite} onInput=${(e) => set({ campsite: e.target.value })} />
-          <datalist id="camp-names">${campNames.map((n) => html`<option key=${n} value=${n}></option>`)}</datalist><//>
+        <${Field} label="營地"><input class="input" maxlength="120" autocomplete="off" placeholder="例：宜蘭-哇芭萊" value=${form.campsite} onInput=${(e) => set({ campsite: e.target.value })} /><//>
+        <button type="button" class="btn" onClick=${() => setPicking(true)}><${Icon} name="search" cls="sm" />從名單挑營地</button>
         <label class="toggle-row">
           <input type="checkbox" class="check" checked=${form.depositPaid} onChange=${(e) => set({ depositPaid: e.target.checked })} />
           <span><b>已付營位訂金</b><span class="dim small">檔期會鎖定，其他組不能插隊</span></span>
@@ -118,6 +119,7 @@ export function RecordForm({ record, presetDate, presetCampsite }) {
       <button type="button" class="btn lg" disabled=${action.busy} onClick=${() => go(record ? `/r/${record.id}` : '/')}>取消</button>
       <button type="button" class="btn go lg" disabled=${action.busy} onClick=${() => submit(false)}>${action.busy ? '儲存中…' : record ? '儲存修改' : '預約'}</button>
     </div>
+    ${picking ? html`<${CampSheet} list=${state.campsites || []} onPick=${(c) => setCamp(placeName(c))} onCustom=${setCamp} onClose=${() => setPicking(false)} />` : null}
   </div>`;
 }
 

@@ -14,6 +14,12 @@ export function rosterMapUrl(c) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
+// 用店名搜尋才會開到有星等、評論和照片的店家頁；座標只會開出一個圖釘
+export function reviewsUrl(name, place) {
+  const query = [String(name).replace(/（[^（）]*[縣市]）$/, ''), place].filter(Boolean).join(' ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
 // 關鍵字用空白隔開，每一個都要符合。合法的排前面，再依縣市（由北到南）、名稱排序
 export function searchRoster(camps, { query = '', county = 'all', legalOnly = false }, countyOrder) {
   const words = norm(query).split(/\s+/).filter(Boolean);

@@ -3,21 +3,11 @@ import { html, useState, useEffect, useMemo } from '../vendor/htm-preact.js';
 import { api } from '../api.js';
 import { C, useApp, useAction, fmtDate, Icon, PageHead, Empty } from '../ui.js';
 import { campList, CampTabs, ExtLink } from './camps.js';
-import { searchRoster, findListed, toCampsite, rosterMapUrl, isBooking } from '../roster.js';
+import { loadRoster } from './pick.js';
+import { searchRoster, findListed, toCampsite, rosterMapUrl, reviewsUrl, isBooking } from '../roster.js';
 
 const PAGE = 30;
 const NO_FILTER = { query: '', county: 'all', legalOnly: false, limit: PAGE };
-
-let rosterPromise = null;
-function loadRoster() {
-  if (!rosterPromise) {
-    rosterPromise = fetch('./data/roster.json').then((r) => {
-      if (!r.ok) throw new Error(String(r.status));
-      return r.json();
-    }).catch((e) => { rosterPromise = null; throw e; }); // 失敗不留著，才能重試
-  }
-  return rosterPromise;
-}
 
 // 離開再回來時保留剛才的搜尋條件
 let lastFilter = NO_FILTER;
@@ -42,6 +32,7 @@ function RosterItem({ camp, updated }) {
       ${listed
         ? html`<a class="btn sm" href=${`#/camp/${listed.id}`}><${Icon} name="check" cls="sm" />已在口袋名單</a>`
         : html`<button type="button" class="btn primary sm" disabled=${action.busy} onClick=${add}><${Icon} name="plus" cls="sm" />${action.busy ? '加入中…' : '加入口袋名單'}</button>`}
+      <${ExtLink} href=${reviewsUrl(camp.name, camp.county + camp.town)} icon="camera">評價和照片<//>
       <${ExtLink} href=${rosterMapUrl(camp)} icon="pin">地圖<//>
       ${camp.url ? html`<${ExtLink} href=${camp.url} icon="share">${isBooking(camp.url) ? '訂位頁' : '網站'}<//>` : null}
       ${(camp.phones || []).map((p) => html`<a class="btn sm" key=${p} href=${`tel:${p}`}><${Icon} name="phone" cls="sm" />${p}</a>`)}

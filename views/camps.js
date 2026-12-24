@@ -5,6 +5,8 @@ import {
   C, useApp, useAction, fmtRange, fmtTime, go,
   Icon, Avatar, StatusPill, Field, PageHead, StepHead, ConfirmBar, Empty,
 } from '../ui.js';
+import { toCampsite, reviewsUrl } from '../roster.js';
+import { CampSheet } from './pick.js';
 
 // 這個功能上線前快取下來的資料沒有營地清單，一律當成空的
 export const campList = (state) => (state && Array.isArray(state.campsites) ? state.campsites : []);
@@ -142,6 +144,7 @@ export function CampDetail({ camp }) {
       </dl>` : html`<p class="dim small">還沒有填細節。去過的人可以按「編輯」補上營位大小和軒轅帳放不放得下。</p>`}
       ${camp.note ? html`<p class="camp-note">${camp.note}</p>` : null}
       <div class="row wrap">
+        <${ExtLink} href=${reviewsUrl(camp.name, camp.address || camp.county)} icon="camera">Google 評價和照片<//>
         <${ExtLink} href=${mapHref(camp)} icon="pin">Google 地圖<//>
         ${camp.bookingUrl ? html`<${ExtLink} href=${camp.bookingUrl} icon="calendar">訂位頁<//>` : null}
         ${camp.website ? html`<${ExtLink} href=${camp.website} icon="share">官網<//>` : null}
@@ -167,7 +170,9 @@ export function CampDetail({ camp }) {
 // ---------- 新增／編輯 ----------
 
 export function CampForm({ camp }) {
+  const { state } = useApp();
   const action = useAction();
+  const [picking, setPicking] = useState(false);
   const [form, setForm] = useState(() => (camp ? {
     name: camp.name, county: camp.county, address: camp.address, phone: camp.phone,
     altitude: camp.altitude != null ? String(camp.altitude) : '', visit: camp.visit, rating: camp.rating || 0,
@@ -180,6 +185,12 @@ export function CampForm({ camp }) {
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const text = (key, max) => ({ class: 'input', maxlength: max, value: form[key], onInput: (e) => set({ [key]: e.target.value }) });
   const done = (id) => go(id ? `/camp/${id}` : '/camps');
+  // 名冊有的欄位才帶入，自己填的評分、營位大小和備註都留著
+  const fill = (c, roster) => {
+    const { name, county, address, phone, mapUrl, bookingUrl, website, note } = toCampsite(c, campList(state), roster.updated);
+    set({ name, county, address, phone, mapUrl, bookingUrl, website, note: form.note.trim() && !form.note.startsWith('觀光署名冊') ? form.note : note });
+    setPicking(false);
+  };
   const save = async () => {
     if (!form.name.trim()) return action.setError('請填營地名稱');
     const result = await action.run(async (actorGroup) => {
@@ -196,6 +207,7 @@ export function CampForm({ camp }) {
     <section class="block">
       <${StepHead} n="1" title="哪個營地" desc="名稱請用大家平常叫的名字，預約時才對得起來。" />
       <div class="stack">
+        ${camp ? null : html`<button type="button" class="btn" onClick=${() => setPicking(true)}><${Icon} name="search" cls="sm" />從全台名冊挑，自動帶入資料</button>`}
         <${Field} label="營地名稱"><input ...${text('name', 80)} placeholder="例：哇芭萊露營區" /><//>
         <div class="grid2 always">
           <${Field} label="縣市"><select class="input" value=${form.county} onChange=${(e) => set({ county: e.target.value })}>
@@ -246,5 +258,7 @@ export function CampForm({ camp }) {
       <button type="button" class="btn lg" disabled=${action.busy} onClick=${() => done(camp && camp.id)}>取消</button>
       <button type="button" class="btn go lg" disabled=${action.busy} onClick=${save}>${action.busy ? '儲存中…' : camp ? '儲存修改' : '加入名單'}</button>
     </div>
+    ${picking ? html`<${CampSheet} adding list=${campList(state)} onPick=${fill}
+      onCustom=${(name) => { set({ name }); setPicking(false); }} onClose=${() => setPicking(false)} />` : null}
   </div>`;
 }
