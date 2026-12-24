@@ -1,5 +1,5 @@
 // 異常／遺失通報（表C）
-import { html, useState } from '../vendor/htm-preact.js';
+import { html, useState, useRef } from '../vendor/htm-preact.js';
 import { api, uploadPhotos } from '../api.js';
 import {
   C, GROUPS, useApp, useAction, today, fmtDate, fmtRange, money, go,
@@ -19,6 +19,7 @@ export function IncidentForm({ incident, presetRecord }) {
   const photos = incident ? state.photos.filter((p) => p.ownerType === 'incident' && p.ownerId === incident.id) : [];
   const [pending, setPending] = useState([]);
   const [progress, setProgress] = useState('');
+  const savedId = useRef(incident ? incident.id : null); // 照片傳到一半失敗再按一次時，更新同一筆，不要重複新增
   const [form, setForm] = useState(() => (incident ? {
     recordId: incident.recordId, foundDate: incident.foundDate, reporterGroup: incident.reporterGroup,
     incidentType: incident.incidentType, context: incident.context, cause: incident.cause, handling: incident.handling,
@@ -45,8 +46,10 @@ export function IncidentForm({ incident, presetRecord }) {
     const ok = await action.run(async (actorGroup) => {
       setProgress('儲存通報中…');
       const args = { ...form, actorGroup, cost: costNumber != null ? Math.round(costNumber) : null };
-      const id = incident ? (await api.updateIncident({ ...args, id: incident.id })).id : (await api.createIncident(args)).id;
-      await uploadPhotos(actorGroup, 'incident', id, pending, (n, total) => setProgress(`上傳照片 ${n}/${total}…`));
+      const { id } = savedId.current ? await api.updateIncident({ ...args, id: savedId.current }) : await api.createIncident(args);
+      savedId.current = id;
+      await uploadPhotos(actorGroup, 'incident', id, pending, (n, total) => setProgress(`上傳照片 ${n}/${total}…`),
+        (item) => setPending((list) => list.filter((x) => x.key !== item.key)));
     }, incident ? '通報已更新' : '通報已送出');
     setProgress('');
     if (ok) done();
@@ -58,14 +61,14 @@ export function IncidentForm({ incident, presetRecord }) {
   const options = (table) => Object.entries(table).map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`);
 
   return html`<div class="stack">
-    <${PageHead} icon="alert" title=${incident ? '編輯通報' : '異常／遺失通報'}
-      desc=${incident ? '補上處理方式、費用與照片，修復或補購完成後勾選結案。' : '表C・發現損壞、發霉或遺失，先拍照通報不要等歸還。'} />
-    <section class="card">
-      <${StepHead} n="1" title="發生什麼事" desc="發現當下先拍照通報，不要等歸還才說。" />
+    <${PageHead} title=${incident ? '更新通報' : '通報問題'}
+      desc=${incident ? '補上處理方式、費用和照片，處理完就勾選結案。' : '壞了、發霉或少了東西，發現當下就先拍照通報。'} />
+    <section class="block">
+      <${StepHead} n="1" title="發生什麼事？" />
       <div class="stack">
-        <${Field} label="關聯使用紀錄（可不選，獨立通報）">
+        <${Field} label="哪一次使用時發生的">
           <select class="input" value=${form.recordId == null ? '' : String(form.recordId)} onChange=${(e) => set({ recordId: e.target.value ? Number(e.target.value) : null })}>
-            <option value="">不關聯（獨立通報）</option>
+            <option value="">不是某次使用造成的</option>
             ${state.records.map((r) => html`<option key=${r.id} value=${String(r.id)}>${r.code}・${r.groupName} ${fmtRange(r.startDate, r.endDate)}</option>`)}
           </select><//>
         <div class="grid4">
@@ -80,8 +83,8 @@ export function IncidentForm({ incident, presetRecord }) {
           value=${form.cause} onInput=${(e) => set({ cause: e.target.value })}></textarea><//>
       </div>
     </section>
-    <section class="card">
-      <${StepHead} n="2" title="處理與分攤" desc="費用與分攤方式未定可以先留空，之後再補。" />
+    <section class="block">
+      <${StepHead} n="2" title="怎麼處理？" desc="還沒決定可以先空著，之後再補。" />
       <div class="stack">
         <div class="grid2">
           <${Field} label="處理方式"><select class="input" value=${form.handling} onChange=${(e) => set({ handling: e.target.value })}>
@@ -97,8 +100,8 @@ export function IncidentForm({ incident, presetRecord }) {
         ${note ? html`<p class="alert info"><b>${note}</b></p>` : null}
       </div>
     </section>
-    <section class="card">
-      <${StepHead} n="3" title="照片與結案" desc="補購完成後把新配件照片補上，再勾選結案。" />
+    <section class="block">
+      <${StepHead} n="3" title="照片和結案" />
       <div class="stack">
         <${PhotoGrid} photos=${photos} onDelete=${removePhoto} />
         <${PhotoPicker} pending=${pending} setPending=${setPending} categories=${['damage', 'replacement', 'other']} />
@@ -112,10 +115,10 @@ export function IncidentForm({ incident, presetRecord }) {
         </label>
       </div>
     </section>
-    ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
     <div class="form-actions">
-      <button type="button" class="btn warn lg" disabled=${action.busy} onClick=${save}>${action.busy ? progress || '儲存中…' : incident ? '儲存修改' : '送出通報'}</button>
+      ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
       <button type="button" class="btn lg" disabled=${action.busy} onClick=${done}>取消</button>
+      <button type="button" class="btn go lg" disabled=${action.busy} onClick=${save}>${action.busy ? progress || '儲存中…' : incident ? '儲存修改' : '送出通報'}</button>
     </div>
   </div>`;
 }
@@ -127,7 +130,7 @@ export function IncidentCard({ incident, record }) {
   const photos = state.photos.filter((p) => p.ownerType === 'incident' && p.ownerId === incident.id);
   const note = splitNote(incident.cost, incident.splitMethod, incident.splitGroups);
   const remove = () => action.run((actorGroup) => api.deleteIncident({ actorGroup, id: incident.id }), '通報已刪除');
-  return html`<article class=${`card incident stack tight ${incident.closed ? 'closed' : ''}`}>
+  return html`<article class=${`block incident stack tight ${incident.closed ? 'closed' : ''}`}>
     <div class="row between" style="align-items:flex-start">
       <h3 class="row grow"><span class="ic"><${Icon} name=${incident.closed ? 'check' : 'alert'} /></span>
         <span><b>${C.INCIDENT_LABEL[incident.incidentType]}</b><span class="dim small" style="display:block">${incident.reporterGroup} 通報・${fmtDate(incident.foundDate)}</span></span></h3>
@@ -144,10 +147,10 @@ export function IncidentCard({ incident, record }) {
     </div>
     <${PhotoGrid} photos=${photos} />
     <div class="row wrap">
-      <a class="btn sm" href=${`#/incident/${incident.id}`}>編輯／補照片結案</a>
+      <a class="btn sm" href=${`#/incident/${incident.id}`}>更新處理進度</a>
       <button type="button" class="btn sm danger" onClick=${() => setConfirm(true)}>刪除</button>
     </div>
-    ${confirm ? html`<${ConfirmBar} danger busy=${action.busy} confirmLabel="確定刪除" message="確定刪除這筆通報？照片也會一併刪除。"
+    ${confirm ? html`<${ConfirmBar} danger busy=${action.busy} confirmLabel="刪除通報" message="刪除後，照片也會一起刪掉，網站上無法復原。"
       onConfirm=${remove} onCancel=${() => setConfirm(false)} />` : null}
     ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
   </article>`;
@@ -157,11 +160,11 @@ export function Incidents() {
   const { state } = useApp();
   const sorted = [...state.incidents].sort((a, b) => Number(a.closed) - Number(b.closed) || b.foundDate.localeCompare(a.foundDate));
   return html`<div class="stack">
-    <${PageHead} icon="alert" title="異常／遺失通報" desc="未結案的通報會出現在首頁待處理事項，處理完記得拍照結案。">
-      <a class="btn warn sm" href="#/incident/new"><${Icon} name="plus" cls="sm" />新增通報</a>
+    <${PageHead} title="通報" desc="處理完記得拍照、勾選結案。">
+      <a class="btn primary sm" href="#/incident/new"><${Icon} name="plus" cls="sm" />通報問題</a>
     <//>
-    ${sorted.length === 0 ? html`<${Empty} title="目前沒有異常通報" desc="發現損壞、發霉或配件遺失時，拍照通報，不要等歸還才說。"
-      actionLabel="新增通報" onAction=${() => go('/incident/new')} />`
+    ${sorted.length === 0 ? html`<${Empty} title="帳篷目前沒有問題" desc="發現損壞、發霉或少了配件，當下就拍照通報。"
+      actionLabel="通報問題" onAction=${() => go('/incident/new')} />`
       : html`<div class="list">${sorted.map((i) => html`<${IncidentCard} key=${i.id} incident=${i} record=${state.records.find((r) => r.id === i.recordId)} />`)}</div>`}
   </div>`;
 }

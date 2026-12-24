@@ -2,7 +2,7 @@
 import { html, useState, useMemo } from '../vendor/htm-preact.js';
 import { api, uploadPhotos } from '../api.js';
 import {
-  C, GROUPS, useApp, useAction, today, fmtDate, fmtRange, go,
+  C, GROUPS, useApp, useAction, today, fmtDate, fmtRange, weekday, go, MonthGrid,
   Icon, Avatar, StatusPill, Field, PageHead, StepHead, GroupChips, GroupSelect, ConfirmBar, PhotoGrid, PhotoPicker,
 } from '../ui.js';
 import { IncidentCard } from './incident.js';
@@ -31,10 +31,10 @@ export function RecordForm({ record, presetDate, presetCampsite }) {
   }, [state.records, form.startDate, form.endDate, excludeId]);
 
   const submit = async (allowConflict) => {
-    if (!form.startDate || !form.endDate) return action.setError('請填使用起訖日期');
-    if (form.endDate < form.startDate) return action.setError('使用結束日期不能早於開始日期');
+    if (!form.startDate || !form.endDate) return action.setError(form.startDate ? '還沒選結束的日子' : '還沒選日期，請在月曆上點開始和結束的日子');
+    if (form.endDate < form.startDate) return action.setError('結束的日子不能比開始早');
     if (form.recordType === 'multi' && form.companions.length === 0) {
-      return action.setError('多組共用請至少勾選一組同行組別（2 組以上共同持有人同行）');
+      return action.setError('多組共用要再選至少一組');
     }
     const result = await action.run(async (actorGroup) => {
       const args = { ...form, actorGroup, allowConflict };
@@ -50,63 +50,73 @@ export function RecordForm({ record, presetDate, presetCampsite }) {
     else if (t === 'single') set({ recordType: t, companions: [] });
     else set({ recordType: t });
   };
-  const setStart = (v) => set({ startDate: v, endDate: !form.endDate || form.endDate < v ? v : form.endDate });
+  // 第一下選開始日，第二下選結束日；選好之後再點就重新開始
+  const pick = (iso) => {
+    if (!form.startDate || form.endDate || iso < form.startDate) set({ startDate: iso, endDate: '' });
+    else set({ endDate: iso });
+  };
+  const nights = form.startDate && form.endDate ? Math.round((new Date(form.endDate) - new Date(form.startDate)) / 86400000) : 0;
+  const day = (iso) => `${fmtDate(iso)}（${weekday(iso)}）`;
+  const hasExtra = Boolean(form.pickupDate || form.returnDate || form.note);
 
-  return html`<div class="stack">
-    <${PageHead} icon="calendar" title=${record ? `編輯登記 ${record.code}` : '使用預約登記'}
-      desc=${record ? '修改後會留下修改紀錄，日期重疊一樣會警告。' : '表A・先登記日期，領取與歸還時再拍照清點交接。'} />
-    <section class="card">
-      <${StepHead} n="1" title="誰要使用" desc="登記組別負責領取、清潔與歸還；多組共用指 2 組以上共同持有人同行。" />
+  return html`<div class="stack loose">
+    <${PageHead} title=${record ? '修改預約' : '預約帳篷'} desc=${record ? record.code : ''} />
+    <section class="block">
+      <${StepHead} title="哪幾天？" desc="有顏色的日子已經有人預約。" />
+      <${MonthGrid} records=${state.records.filter((r) => r.id !== excludeId)} start=${form.startDate} end=${form.endDate} initial=${form.startDate} onPick=${pick} />
+      <p class="picked" role="status">${!form.startDate ? '點一下開始的日子'
+        : !form.endDate ? html`<b>${day(form.startDate)}</b> 開始，再點結束的日子。<button type="button" class="link" onClick=${() => set({ endDate: form.startDate })}>只用這一天</button>`
+        : html`<b>${form.startDate === form.endDate ? day(form.startDate) : `${day(form.startDate)} 到 ${day(form.endDate)}`}</b><span>${nights ? `${nights + 1} 天 ${nights} 夜` : '當天來回'}</span>`}</p>
+      ${overlaps.length ? html`<div class="alert" role="alert">
+        <b><${Icon} name="alert" cls="sm" />這幾天已經有人預約</b>
+        <ul>${overlaps.map((r) => html`<li key=${r.id}>${r.groupName}，${fmtRange(r.startDate, r.endDate)}${r.depositPaid ? '，已付訂金（檔期鎖定）' : ''}</li>`)}</ul>
+        <p class="small">出發前 14 天內或已付訂金的檔期不能插隊，請先在群組協調。</p>
+      </div>` : null}
+    </section>
+    <section class="block">
+      <${StepHead} title="誰要去？" desc="登記的那一組負責領取、清潔和歸還。" />
       <div class="stack">
         <div class="field"><span class="label">登記組別</span>
           <${GroupChips} single selected=${form.groupName}
             onToggle=${(g) => set({ groupName: g, companions: form.recordType === 'all' ? GROUPS.filter((x) => x !== g) : form.companions.filter((x) => x !== g) })} /></div>
-        <div class="field"><span class="label">使用類型</span>
-          <div class="seg" role="radiogroup" aria-label="使用類型">
-            ${Object.keys(C.TYPE_LABEL).map((t) => html`<button type="button" key=${t} role="radio" aria-checked=${String(form.recordType === t)} onClick=${() => setType(t)}>${C.TYPE_LABEL[t]}</button>`)}
+        <div class="field"><span class="label">怎麼用</span>
+          <div class="seg" role="radiogroup" aria-label="怎麼用">
+            ${['single', 'multi', 'all'].map((t) => html`<button type="button" key=${t} role="radio" aria-checked=${String(form.recordType === t)} onClick=${() => setType(t)}>${C.TYPE_LABEL[t]}</button>`)}
           </div></div>
-        ${form.recordType !== 'single' ? html`<div class="field"><span class="label">同行組別</span>
+        ${form.recordType === 'multi' ? html`<div class="field"><span class="label">還有哪幾組一起去</span>
           <${GroupChips} selected=${form.companions} exclude=${form.groupName}
-            onToggle=${(g) => set({ companions: form.companions.includes(g) ? form.companions.filter((x) => x !== g) : [...form.companions, g] })} />
-          <span class="hint">多組共用指 2 組（含）以上共同持有人同行</span></div>` : null}
+            onToggle=${(g) => set({ companions: form.companions.includes(g) ? form.companions.filter((x) => x !== g) : [...form.companions, g] })} /></div>` : null}
       </div>
     </section>
-    <section class="card">
-      <${StepHead} n="2" title="日期與營地" desc="日期重疊會即時警告；距出發 14 天內或已付訂金者檔期鎖定。" />
+    <section class="block">
+      <${StepHead} title="去哪裡？" />
       <div class="stack">
-        <div class="grid2 always">
-          <${Field} label="使用開始日"><input type="date" class="input" value=${form.startDate} onChange=${(e) => setStart(e.target.value)} /><//>
-          <${Field} label="使用結束日"><input type="date" class="input" value=${form.endDate} min=${form.startDate || undefined} onChange=${(e) => set({ endDate: e.target.value })} /><//>
-        </div>
-        ${overlaps.length ? html`<div class="alert" role="alert">
-          <b><${Icon} name="alert" cls="sm" />日期與既有預約重疊</b>
-          <ul>${overlaps.map((r) => html`<li key=${r.id}>${r.code}・${r.groupName}（${C.TYPE_LABEL[r.recordType]}）${fmtRange(r.startDate, r.endDate)}${r.depositPaid ? '・已付營位訂金（檔期鎖定）' : ''}</li>`)}</ul>
-          <p class="small" style="margin-top:6px">依管理辦法：距出發 14 天內或已付訂金者檔期鎖定，高優先順位不得插隊。請先在群組協調。</p>
-        </div>` : null}
-        <${Field} label="營地" hint=${campNames.length ? html`可以從口袋名單選，也可以直接打。<a href="#/camps" style="text-decoration:underline">看營地名單</a>` : undefined}>
+        <${Field} label="營地" hint=${campNames.length ? '可以從口袋名單選，也可以直接打。' : undefined}>
           <input class="input" maxlength="120" list="camp-names" autocomplete="off" placeholder="例：苗栗泰安 ○○營區" value=${form.campsite} onInput=${(e) => set({ campsite: e.target.value })} />
           <datalist id="camp-names">${campNames.map((n) => html`<option key=${n} value=${n}></option>`)}</datalist><//>
-        <div class="grid2 always">
-          <${Field} label="預計領取日" hint="領取請提前 3 天約交接"><input type="date" class="input" value=${form.pickupDate} onChange=${(e) => set({ pickupDate: e.target.value })} /><//>
-          <${Field} label="預計歸還日"><input type="date" class="input" value=${form.returnDate} onChange=${(e) => set({ returnDate: e.target.value })} /><//>
-        </div>
         <label class="toggle-row">
           <input type="checkbox" class="check" checked=${form.depositPaid} onChange=${(e) => set({ depositPaid: e.target.checked })} />
-          <span><b>已付營位訂金</b><span class="dim small">勾選後檔期鎖定，其他組別不得插隊取消</span></span>
+          <span><b>已付營位訂金</b><span class="dim small">檔期會鎖定，其他組不能插隊</span></span>
         </label>
       </div>
     </section>
-    <section class="card">
-      <${StepHead} n="3" title="備註" desc="交接時間、地點或其他要讓大家知道的事。" />
-      <${Field} label="備註"><textarea class="input" rows="2" maxlength="1000" value=${form.note} onInput=${(e) => set({ note: e.target.value })}></textarea><//>
-    </section>
-    ${confirm.length ? html`<${ConfirmBar} busy=${action.busy} confirmLabel="仍要登記"
-      message=${`與 ${confirm.map((c) => `${c.code}（${c.groupName}）`).join('、')} 日期重疊，確定仍要登記嗎？`}
-      onConfirm=${() => { setConfirm([]); submit(true); }} onCancel=${() => setConfirm([])} />` : null}
-    ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
+    <details class="block fold" open=${hasExtra}>
+      <summary><span><b>領取、歸還日和備註</b><span class="dim small">還沒約好可以之後再補</span></span><${Icon} name="chevron" /></summary>
+      <div class="stack">
+        <div class="grid2 always">
+          <${Field} label="預計領取日" hint="請提前 3 天約交接"><input type="date" class="input" value=${form.pickupDate} onChange=${(e) => set({ pickupDate: e.target.value })} /><//>
+          <${Field} label="預計歸還日"><input type="date" class="input" value=${form.returnDate} onChange=${(e) => set({ returnDate: e.target.value })} /><//>
+        </div>
+        <${Field} label="備註"><textarea class="input" rows="2" maxlength="1000" placeholder="例：週五晚上 8 點去太陽家拿" value=${form.note} onInput=${(e) => set({ note: e.target.value })}></textarea><//>
+      </div>
+    </details>
     <div class="form-actions">
-      <button type="button" class="btn primary lg" disabled=${action.busy} onClick=${() => submit(false)}>${action.busy ? '儲存中…' : record ? '儲存修改' : '送出登記'}</button>
-      <button type="button" class="btn lg" onClick=${() => go(record ? `/r/${record.id}` : '/')}>取消</button>
+      ${confirm.length ? html`<${ConfirmBar} busy=${action.busy} confirmLabel="仍要預約"
+        message=${`跟${confirm.map((c) => c.groupName).join('、')}的預約撞期，還是要預約嗎？`}
+        onConfirm=${() => { setConfirm([]); submit(true); }} onCancel=${() => setConfirm([])} />` : null}
+      ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
+      <button type="button" class="btn lg" disabled=${action.busy} onClick=${() => go(record ? `/r/${record.id}` : '/')}>取消</button>
+      <button type="button" class="btn go lg" disabled=${action.busy} onClick=${() => submit(false)}>${action.busy ? '儲存中…' : record ? '儲存修改' : '預約'}</button>
     </div>
   </div>`;
 }
@@ -132,17 +142,27 @@ function Handover({ record, kind, existing, photos }) {
   const [form, setForm] = useState(blank);
   const [pending, setPending] = useState([]);
   const [progress, setProgress] = useState('');
+  const [missing, setMissing] = useState([]);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const setItem = (idx, patch) => set({ items: form.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
-  const open = () => { setForm(blank()); setPending([]); action.setError(''); setEditing(true); };
-  const save = async () => {
+  const open = () => { setForm(blank()); setPending([]); setMissing([]); action.setError(''); setEditing(true); };
+  const save = async (allowMissing) => {
+    setMissing([]);
+    // 布面與乾燥決定歸還後的狀態，空著會被直接當成「已歸還確認」
+    if (kind === 'return' && (!form.fabricStatus || !form.dried)) return action.setError('請選布面狀態和是否已乾燥，才知道能不能收起來');
+    const lacking = ['overall', 'items', 'damage'].filter((c) => !photos.some((p) => p.category === c) && !pending.some((p) => p.category === c));
+    const unchecked = form.items.filter((i) => !i.checked).map((i) => i.name);
+    const issues = [lacking.length ? `還缺照片：${lacking.map((c) => C.PHOTO_LABEL[c]).join('、')}` : '', unchecked.length ? `沒勾到的配件：${unchecked.join('、')}` : ''].filter(Boolean);
+    if (issues.length && !allowMissing) return setMissing(issues);
     const ok = await action.run(async (actorGroup) => {
       setProgress('儲存交接中…');
       const { id } = await api.saveHandover({ actorGroup, recordId: record.id, kind, ...form });
-      await uploadPhotos(actorGroup, 'handover', id, pending, (n, total) => setProgress(`上傳照片 ${n}/${total}…`));
+      await uploadPhotos(actorGroup, 'handover', id, pending, (n, total) => setProgress(`上傳照片 ${n}/${total}…`),
+        (item) => setPending((list) => list.filter((x) => x.key !== item.key)));
     }, `${title}已儲存`);
     setProgress('');
     if (ok) { setEditing(false); setPending([]); }
+    return undefined;
   };
   const removePhoto = (p) => {
     if (!actor) return askActor();
@@ -154,10 +174,9 @@ function Handover({ record, kind, existing, photos }) {
       <option value="">未填</option>${options.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
     </select><//>`;
 
-  return html`<section class="card stack" id=${`handover-${kind}`}>
+  return html`<section class="block stack" id=${`handover-${kind}`}>
     <div class="hand-head">
-      <h3 class="card-title"><span class=${`hand-ic ${kind === 'return' ? 'ret' : ''}`}><${Icon} name=${kind === 'pickup' ? 'upload' : 'download'} /></span>
-        ${title}${existing ? html`<span class="tag ok">${fmtDate(existing.handoverDate)}</span>` : html`<span class="tag">尚未填寫</span>`}</h3>
+      <h2 class="card-title"><${Icon} name=${kind === 'pickup' ? 'upload' : 'download'} />${title}${existing ? html`<span class="tag ok">${fmtDate(existing.handoverDate)}</span>` : html`<span class="tag">還沒填</span>`}</h2>
       ${!editing ? html`<button type="button" class=${`btn sm ${existing ? '' : 'primary'}`} onClick=${open}>${existing ? '編輯' : '填寫交接'}</button>` : null}
     </div>
 
@@ -168,7 +187,7 @@ function Handover({ record, kind, existing, photos }) {
       ${existing.zipperOk === 'abnormal' || existing.frameOk === 'abnormal' ? html`<p class="error">${existing.zipperOk === 'abnormal' ? '拉鍊異常 ' : ''}${existing.frameOk === 'abnormal' ? '骨架／氣柱異常' : ''}</p>` : null}
       ${existing.anomalyNote ? html`<p class="small">異常說明：${existing.anomalyNote}</p>` : null}
       <${PhotoGrid} photos=${photos} onDelete=${removePhoto} />
-      ${photos.length === 0 ? html`<p class="dim small">尚無照片，請編輯補上交接照片。</p>` : null}
+      ${photos.length === 0 ? html`<p class="dim small">還沒有照片，按「編輯」補上。</p>` : null}
     </div>` : null}
     ${!editing && !existing ? html`<p class="dim small">${kind === 'pickup' ? '領取時清點配件並拍照，之後有爭議才能對照。' : '歸還前確認清潔、乾燥與配件完整，拍照後才算交接完成。'}</p>` : null}
 
@@ -201,14 +220,16 @@ function Handover({ record, kind, existing, photos }) {
       <${Field} label="異常說明"><textarea class="input" rows="2" maxlength="1000" placeholder="沒有異常可留空；有缺損請當下寫明"
         value=${form.anomalyNote} onInput=${(e) => set({ anomalyNote: e.target.value })}></textarea><//>
       <div class="stack tight">
-        <b class="row"><${Icon} name="camera" cls="sm" />交接照片（必拍 3 類）</b>
-        <p class="dim small">①收納袋與整體外觀 ②配件攤開清點 ③已知損傷特寫（沒有損傷也要拍布面近照）。領取與歸還拍同角度，方便對照。</p>
+        <b class="row"><${Icon} name="camera" cls="sm" />拍三種照片</b>
+        <p class="dim small">領取和歸還拍同一個角度，之後才好對照。沒有損傷也請拍一張布面近照。</p>
         <${PhotoGrid} photos=${photos} onDelete=${removePhoto} />
         <${PhotoPicker} pending=${pending} setPending=${setPending} categories=${['overall', 'items', 'damage']} required />
       </div>
+      ${missing.length ? html`<${ConfirmBar} busy=${action.busy} confirmLabel="就這樣儲存" message=${`${missing.join('；')}。確定要儲存嗎？`}
+        onConfirm=${() => save(true)} onCancel=${() => setMissing([])} />` : null}
       ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
-      <div class="form-actions">
-        <button type="button" class="btn primary" disabled=${action.busy} onClick=${save}>${action.busy ? progress || '儲存中…' : `儲存${title}`}</button>
+      <div class="inline-actions">
+        <button type="button" class="btn primary" disabled=${action.busy} onClick=${() => save(false)}>${action.busy ? progress || '儲存中…' : `儲存${title}`}</button>
         <button type="button" class="btn" disabled=${action.busy} onClick=${() => setEditing(false)}>取消</button>
       </div>
     </div>` : null}
@@ -224,15 +245,15 @@ function NextStep({ record, pickup, giveBack, setStatus, busy }) {
   const jump = (id) => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   let step = null;
   if (record.status === 'reserved') {
-    step = { title: '下一步：領取時填寫領取交接', desc: '清點配件並拍照，儲存後會自動標記為「已領取」。', label: '去填領取交接', onClick: jump('handover-pickup') };
+    step = { title: '拿到帳篷了嗎？', desc: '清點配件、拍照，存好就會變成「已領取」。', label: '填領取交接', onClick: jump('handover-pickup') };
   } else if (record.status === 'picked_up') {
-    step = { title: '已領取，出發露營去', desc: '開始使用時標記一下，大家就知道帳篷在外面。', label: '標記為使用中', onClick: () => setStatus('in_use') };
+    step = { title: '出發了嗎？', desc: '標記一下，大家就知道帳篷在外面。', label: '開始使用', onClick: () => setStatus('in_use') };
   } else if (record.status === 'in_use') {
-    step = { title: '下一步：歸還時填寫歸還交接', desc: '確認清潔、乾燥與配件完整，拍照後才算交接完成。', label: '去填歸還交接', onClick: jump('handover-return') };
+    step = { title: '準備歸還了嗎？', desc: '確認乾淨、乾燥、配件齊全，再拍照交接。', label: '填歸還交接', onClick: jump('handover-return') };
   } else if (record.status === 'pending_dry') {
-    step = { warn: true, title: '待乾燥：返家後 5 日內完成', desc: '乾燥完成並通知保管人後，標記為已歸還確認。', label: '已乾燥，完成歸還', onClick: () => setStatus('returned') };
+    step = { warn: true, title: '帳篷還沒乾', desc: '回家後 5 天內要晾乾，並通知保管人。', label: '晾乾了，完成歸還', onClick: () => setStatus('returned') };
   } else if (record.status === 'pending_repair') {
-    step = { warn: true, title: '待維修：修復完成後拍照確認', desc: '相關的異常通報結案後，標記為已歸還確認。', label: '已修復，完成歸還', onClick: () => setStatus('returned') };
+    step = { warn: true, title: '帳篷等待維修', desc: '修好、拍照，並把相關通報結案。', label: '修好了，完成歸還', onClick: () => setStatus('returned') };
   }
   if (!step) return null;
   if (record.status === 'reserved' && pickup) step = { ...step, title: '已填領取交接', desc: '如果已經領走，可以直接標記。', label: '標記為已領取', onClick: () => setStatus('picked_up') };
@@ -240,7 +261,7 @@ function NextStep({ record, pickup, giveBack, setStatus, busy }) {
   if (!step) return null;
   return html`<div class=${`nextstep ${step.warn ? 'warn' : ''}`}>
     <div class="txt"><b>${step.title}</b><small>${step.desc}</small></div>
-    <button type="button" class=${`btn ${step.warn ? 'warn' : 'primary'}`} disabled=${busy} onClick=${step.onClick}>${step.label}</button>
+    <button type="button" class="btn go" disabled=${busy} onClick=${step.onClick}>${step.label}</button>
   </div>`;
 }
 
@@ -256,7 +277,7 @@ export function RecordDetail({ record }) {
   const warn = record.status === 'pending_dry' || record.status === 'pending_repair';
   const setStatus = (status) => action.run((actorGroup) => api.setRecordStatus({ actorGroup, id: record.id, status }), `已標記為${C.STATUS_LABEL[status]}`);
   const remove = async () => {
-    const ok = await action.run((actorGroup) => api.deleteRecord({ actorGroup, id: record.id }), '紀錄已刪除');
+    const ok = await action.run((actorGroup) => api.deleteRecord({ actorGroup, id: record.id }), '預約已刪除');
     if (ok) go('/');
   };
   const share = async () => {
@@ -277,52 +298,42 @@ export function RecordDetail({ record }) {
     } catch { /* 使用者取消分享 */ }
   };
 
-  return html`<div class="stack">
-    <a class="back" href="#/"><${Icon} name="chevron" cls="sm" />回紀錄列表</a>
-    <section class="card pad-lg stack">
-      <div class="row between" style="align-items:flex-start">
-        <div class="row grow"><${Avatar} group=${record.groupName} size="lg" />
-          <div class="grow"><p class="mono dim">${record.code}</p>
-            <h2 style="font-size:21px;line-height:1.35">${record.groupName}・${C.TYPE_LABEL[record.recordType]}</h2></div></div>
-        <${StatusPill} status=${record.status} />
-      </div>
-      ${record.status !== 'cancelled' ? html`<ol class=${`flow ${warn ? 'warn' : ''}`} aria-label="使用狀態流程">
-        ${FLOW.map((s, i) => html`<li key=${s} class=${`${i <= flowIndex ? 'done' : ''} ${i === flowIndex ? 'now' : ''}`}>
-          <i></i>${FLOW_LABEL[s]}</li>`)}
-      </ol>` : null}
-      <${NextStep} record=${record} pickup=${pickup} giveBack=${giveBack} setStatus=${setStatus} busy=${action.busy} />
+  return html`<div class="stack loose">
+    <a class="back" href="#/"><${Icon} name="chevron" cls="sm" />帳篷</a>
+    <header class="rec-head">
+      <${Avatar} group=${record.groupName} size="lg" />
+      <div class="grow"><h1>${fmtRange(record.startDate, record.endDate)}</h1>
+        <p>${record.groupName}，${C.TYPE_LABEL[record.recordType]}</p></div>
+      <${StatusPill} status=${record.status} />
+    </header>
+    ${record.status !== 'cancelled' ? html`<ol class=${`flow ${warn ? 'warn' : ''}`} aria-label="目前進度">
+      ${FLOW.map((s, i) => html`<li key=${s} class=${`${i <= flowIndex ? 'done' : ''} ${i === flowIndex ? 'now' : ''}`} aria-current=${i === flowIndex ? 'step' : undefined}>
+        <i></i>${FLOW_LABEL[s]}</li>`)}
+    </ol>` : null}
+    <${NextStep} record=${record} pickup=${pickup} giveBack=${giveBack} setStatus=${setStatus} busy=${action.busy} />
+    ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
+    <section class="block stack">
       <dl class="facts">
-        <div><dt>使用日期</dt><dd>${fmtRange(record.startDate, record.endDate)}</dd></div>
-        <div><dt>營地</dt><dd>${record.campsite || '—'}</dd></div>
-        <div><dt>同行組別</dt><dd>${record.companions.length ? record.companions.join('、') : '—'}</dd></div>
-        <div><dt>營位訂金</dt><dd>${record.depositPaid ? '已付（檔期鎖定）' : '未付／未填'}</dd></div>
-        <div><dt>預計領取</dt><dd>${fmtDate(record.pickupDate)}</dd></div>
-        <div><dt>預計歸還</dt><dd>${fmtDate(record.returnDate)}</dd></div>
+        <div class="full"><dt>營地</dt><dd>${record.campsite || '還沒決定'}</dd></div>
+        ${record.companions.length ? html`<div class="full"><dt>一起去</dt><dd>${record.companions.join('、')}</dd></div>` : null}
+        <div><dt>預計領取</dt><dd>${record.pickupDate ? fmtDate(record.pickupDate) : '還沒約'}</dd></div>
+        <div><dt>預計歸還</dt><dd>${record.returnDate ? fmtDate(record.returnDate) : '還沒約'}</dd></div>
+        <div><dt>營位訂金</dt><dd>${record.depositPaid ? '已付，檔期鎖定' : '還沒付'}</dd></div>
+        <div class="full"><dt>編號</dt><dd class="mono">${record.code}</dd></div>
+        ${record.note ? html`<div class="full"><dt>備註</dt><dd class="pre">${record.note}</dd></div>` : null}
       </dl>
-      ${record.note ? html`<p class="alert info">備註：${record.note}</p>` : null}
       <div class="row wrap">
-        <a class="btn sm" href=${`#/r/${record.id}/edit`}>編輯登記</a>
-        <a class="btn sm" href=${`#/incident/new?r=${record.id}`}><${Icon} name="alert" cls="sm" />異常通報</a>
         <button type="button" class="btn sm" onClick=${share}><${Icon} name="share" cls="sm" />分享到群組</button>
-        <button type="button" class="btn sm danger" onClick=${() => setConfirmDelete(true)}>刪除紀錄</button>
+        <a class="btn sm" href=${`#/r/${record.id}/edit`}>修改預約</a>
+        <a class="btn sm" href=${`#/incident/new?r=${record.id}`}><${Icon} name="alert" cls="sm" />通報問題</a>
       </div>
-      ${confirmDelete ? html`<${ConfirmBar} danger busy=${action.busy} confirmLabel="確定刪除"
-        message="確定刪除這筆紀錄？交接與照片會一併刪除，異常通報會保留但解除綁定。"
-        onConfirm=${remove} onCancel=${() => setConfirmDelete(false)} />` : null}
-      ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
-      <details>
-        <summary class="dim small" style="cursor:pointer;font-weight:600">手動調整狀態</summary>
-        <div class="chips" style="margin-top:10px">
-          ${Object.keys(C.STATUS_LABEL).filter((s) => s !== record.status).map((s) => html`<button type="button" key=${s} class="chip plain" disabled=${action.busy} onClick=${() => setStatus(s)}>標記為${C.STATUS_LABEL[s]}</button>`)}
-        </div>
-      </details>
     </section>
 
     <${Handover} key=${`p${record.id}`} record=${record} kind="pickup" existing=${pickup} photos=${photosOf(pickup)} />
     <${Handover} key=${`g${record.id}`} record=${record} kind="return" existing=${giveBack} photos=${photosOf(giveBack)} />
 
-    ${photosOf(pickup).length && photosOf(giveBack).length ? html`<section class="card stack">
-      <h3 class="card-title"><${Icon} name="camera" />領取 vs 歸還照片對照</h3>
+    ${photosOf(pickup).length && photosOf(giveBack).length ? html`<section class="block stack">
+      <h2 class="card-title"><${Icon} name="camera" />領取和歸還的照片對照</h2>
       <div class="compare">
         <div class="stack tight"><b class="small dim">領取時</b><${PhotoGrid} photos=${photosOf(pickup)} /></div>
         <div class="stack tight"><b class="small dim">歸還時</b><${PhotoGrid} photos=${photosOf(giveBack)} /></div>
@@ -333,5 +344,17 @@ export function RecordDetail({ record }) {
       <h3 class="section-title">這筆的異常通報</h3>
       ${incidents.map((i) => html`<${IncidentCard} key=${i.id} incident=${i} record=${record} />`)}
     </section>` : null}
+    <details class="block fold">
+      <summary><b>更改狀態或刪除</b><${Icon} name="chevron" /></summary>
+      <div class="stack">
+        <div class="chips">
+          ${Object.keys(C.STATUS_LABEL).filter((s) => s !== record.status).map((s) => html`<button type="button" key=${s} class="chip plain" disabled=${action.busy} onClick=${() => setStatus(s)}>改成${C.STATUS_LABEL[s]}</button>`)}
+        </div>
+        ${confirmDelete ? html`<${ConfirmBar} danger busy=${action.busy} confirmLabel="刪除預約"
+          message="刪除後，交接紀錄和照片會一起刪掉，網站上無法復原。只是不去了的話，改成「已取消」就好。"
+          onConfirm=${remove} onCancel=${() => setConfirmDelete(false)} />`
+          : html`<button type="button" class="btn sm danger" style="justify-self:start" onClick=${() => setConfirmDelete(true)}>刪除預約</button>`}
+      </div>
+    </details>
   </div>`;
 }

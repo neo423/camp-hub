@@ -157,12 +157,14 @@ export async function fileToUpload(file) {
   }
 }
 
-export async function uploadPhotos(actorGroup, ownerType, ownerId, pending, onProgress) {
+// onDone 在每張傳成功後呼叫，讓畫面把它移出待傳清單；中途失敗再按一次，就只會補傳剩下的
+export async function uploadPhotos(actorGroup, ownerType, ownerId, pending, onProgress, onDone) {
   let done = 0;
   for (const item of pending) {
     if (onProgress) onProgress(done + 1, pending.length);
     const { dataBase64, mimeType } = await fileToUpload(item.file);
     await api.uploadPhoto({ actorGroup, ownerType, ownerId, category: item.category, dataBase64, mimeType });
     done += 1;
+    if (onDone) onDone(item);
   }
 }

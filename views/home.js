@@ -1,254 +1,153 @@
-// 首頁：帳篷現況、月曆、待處理事項、使用紀錄
-import { html, useState, useMemo } from '../vendor/htm-preact.js';
+// 首頁：帳篷在哪、哪幾天空著、接下來是誰
+import { html, useState } from '../vendor/htm-preact.js';
 import {
-  C, GROUPS, GROUP_COLOR, STATUS_STYLE, useApp, today, fmtDate, fmtRange, weekday, daysUntil,
-  Icon, TentArt, Contour, Avatar, StatusPill, Empty,
+  C, GROUPS, useApp, today, fmtDate, fmtRange, weekday, daysUntil, addDays,
+  Icon, Avatar, StatusPill, Empty, MonthGrid,
 } from '../ui.js';
 
 const ACTIVE = ['picked_up', 'in_use', 'pending_dry', 'pending_repair'];
 const PENDING = ['pending_dry', 'pending_repair'];
+const RECENT = 3; // 過去的紀錄先顯示幾筆
+const byStart = (a, b) => a.startDate.localeCompare(b.startDate);
+const shortDate = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8))}（${weekday(iso)}）`;
+
+function whereIsIt(state, active) {
+  const at = state.settings.custodian;
+  if (!active) return at ? `帳篷在${at}家` : '還沒設定帳篷放哪裡';
+  return {
+    picked_up: `${active.groupName}領走帳篷了`, in_use: `${active.groupName}正在用帳篷`,
+    pending_dry: `帳篷在${active.groupName}那裡晾乾`, pending_repair: '帳篷等待維修',
+  }[active.status];
+}
+
+function whenIsItFree(active, next) {
+  if (active) {
+    return {
+      picked_up: active.campsite ? `準備去${active.campsite}` : '準備出發',
+      in_use: `${shortDate(active.endDate)}回來`,
+      pending_dry: `${shortDate(addDays(active.endDate, 5))}前晾乾，並通知保管人`,
+      pending_repair: '修好並拍照確認後，才能再借出',
+    }[active.status];
+  }
+  if (!next) return '接下來都空著，想去就訂。';
+  const d = daysUntil(next.startDate);
+  if (d <= 0) return `今天輪到${next.groupName}，帳篷還沒領走`;
+  if (d === 1) return `明天${next.groupName}要出發`;
+  return `到 ${shortDate(addDays(next.startDate, -1))}都空著`;
+}
+
+// 帳篷現在在誰手上：在外面的優先，同時有好幾筆就看最近出發的
+export function activeRecord(state) {
+  return state.records.filter((r) => ACTIVE.includes(r.status)).sort((a, b) => byStart(b, a))[0];
+}
+
+function HeroCard({ r, active }) {
+  const d = daysUntil(r.startDate);
+  return html`<a class="hero-card" href=${`#/r/${r.id}`}>
+    <${Avatar} group=${r.groupName} size="lg" />
+    <span class="grow"><span class="dim small">${active ? '這一趟' : '下一組'}</span>
+      <b>${r.groupName}，${fmtRange(r.startDate, r.endDate)}</b>
+      ${r.campsite ? html`<span class="dim small truncate">${r.campsite}</span>` : null}</span>
+    ${!active && d > 0 ? html`<span class="count small"><strong>${d}</strong>天後</span>` : html`<${Icon} name="chevron" cls="sm" />`}
+  </a>`;
+}
 
 function Hero({ state }) {
-  const now = today();
-  const active = state.records.find((r) => ACTIVE.includes(r.status));
-  const upcoming = state.records.filter((r) => r.status === 'reserved' && r.endDate >= now)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const next = upcoming[0];
-  const pendingRecords = state.records.filter((r) => PENDING.includes(r.status));
+  const active = activeRecord(state);
+  const next = state.records.filter((r) => r.status === 'reserved' && r.endDate >= today()).sort(byStart)[0];
+  const shown = active || next;
+  return html`<section class="hero" aria-label="帳篷現在的狀態">
+    <div><h1>${whereIsIt(state, active)}</h1><p class="when">${whenIsItFree(active, next)}</p></div>
+    ${shown ? html`<${HeroCard} r=${shown} active=${Boolean(active)} />` : null}
+    ${!state.settings.custodian ? html`<a class="hero-card" href="#/settings"><b class="grow">設定帳篷放在誰家</b><${Icon} name="chevron" cls="sm" /></a>` : null}
+  </section>`;
+}
+
+function Todo({ state }) {
+  // 首圖已經寫了目前這一筆要做什麼，這裡只列其他的
+  const hero = activeRecord(state);
+  const records = state.records.filter((r) => PENDING.includes(r.status) && r !== hero);
   const open = state.incidents.filter((i) => !i.closed);
-  const custodian = state.settings.custodian;
-  const jump = (id) => () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const stats = [
-    { label: '待處理', value: pendingRecords.length + open.length, icon: 'clock', onClick: jump('pending-section') },
-    { label: '未結案', value: open.length, icon: 'alert', href: '#/incidents' },
-    { label: '即將預約', value: upcoming.length, icon: 'calendar', onClick: jump('records-section') },
-  ];
-  let nextNote = '';
-  if (next) {
-    const d = daysUntil(next.startDate);
-    nextNote = d <= 0 ? '進行中' : d === 1 ? '明天出發' : `${d} 天後`;
-  }
-  return html`<section class="hero" aria-label="帳篷目前狀態">
-    <${Contour} />
-    <div class="hero-in">
-      <p class="eyebrow"><${Icon} name="tent" cls="sm" />春山軒轅客廳帳・現在在哪</p>
-      <div class="hero-top">
-        <div class="grow">
-          ${active ? html`
-            <h1>${active.groupName} ${C.STATUS_LABEL[active.status]}</h1>
-            <p class="sub">${C.TYPE_LABEL[active.recordType]}・${fmtRange(active.startDate, active.endDate)}${active.campsite ? `・${active.campsite}` : ''}</p>
-            <a class="hero-link" href=${`#/r/${active.id}`}>查看這筆交接<${Icon} name="chevron" cls="sm" /></a>
-          ` : html`
-            <h1>${custodian ? `保管於 ${custodian} 處` : '保管人尚未設定'}</h1>
-            <p class="sub">${custodian
-              ? '目前沒有人使用中。領取請提前 3 天約交接，領取與歸還都要拍照清點。'
-              : '到「設定」填上固定保管人，大家才知道去哪領帳。'}</p>
-            ${!custodian ? html`<a class="hero-link" href="#/settings">去設定填保管人<${Icon} name="chevron" cls="sm" /></a>` : null}
-          `}
-        </div>
-        <${TentArt} />
-      </div>
-      <div class="stats">
-        ${stats.map((s) => {
-          const body = html`<span><${Icon} name=${s.icon} cls="sm" />${s.label}</span><b>${s.value}</b>`;
-          return s.href
-            ? html`<a class="stat" key=${s.label} href=${s.href} aria-label=${`${s.label} ${s.value} 件，點按查看`}>${body}</a>`
-            : html`<button type="button" class="stat" key=${s.label} onClick=${s.onClick} aria-label=${`${s.label} ${s.value} 件，點按查看`}>${body}</button>`;
-        })}
-      </div>
-      ${next ? html`<a class="next" href=${`#/r/${next.id}`}>
-        <${Avatar} group=${next.groupName} size="sm" />
-        <span class="grow next-txt">
-          <small>下一筆預約・${nextNote}</small>
-          <b>${fmtRange(next.startDate, next.endDate)}</b>
-          <span class="truncate">${next.groupName}${next.campsite ? `・${next.campsite}` : ''}${next.depositPaid ? '・已付訂金' : ''}</span>
-        </span>
-        <${Icon} name="chevron" cls="sm" />
-      </a>` : html`<div class="next"><${Icon} name="calendar" cls="sm" />目前沒有即將到來的預約，想用帳先登記日期。</div>`}
+  if (!records.length && !open.length) return null;
+  return html`<section class="stack tight todo-area" aria-label="要處理的事">
+    <h2 class="section-title">要處理的事</h2>
+    <div class="lines warn">
+      ${records.map((r) => html`<a class="line" key=${`r${r.id}`} href=${`#/r/${r.id}`}>
+        <${Icon} name=${r.status === 'pending_dry' ? 'droplet' : 'wrench'} cls="lg" />
+        <span class="grow"><b>${r.status === 'pending_dry' ? `${r.groupName}要把帳篷晾乾` : `${r.groupName}要修好帳篷`}</b>
+          <span class="dim small">${r.status === 'pending_dry' ? `${shortDate(addDays(r.endDate, 5))}前完成，並通知保管人` : '修好後拍照確認'}</span></span>
+        <${Icon} name="chevron" cls="sm" /></a>`)}
+      ${open.map((i) => html`<a class="line" key=${`i${i.id}`} href=${`#/incident/${i.id}`}>
+        <${Icon} name="alert" cls="lg" />
+        <span class="grow"><b>${C.INCIDENT_LABEL[i.incidentType]}還沒結案</b>
+          <span class="dim small truncate">${i.cause || `${i.reporterGroup}在 ${fmtDate(i.foundDate)} 通報`}</span></span>
+        <${Icon} name="chevron" cls="sm" /></a>`)}
     </div>
   </section>`;
 }
 
 function Calendar({ records }) {
   const now = today();
-  const [ym, setYm] = useState(now.slice(0, 7));
   const [picked, setPicked] = useState(now);
-  const live = useMemo(() => records.filter((r) => r.status !== 'cancelled'), [records]);
-  const [year, month] = ym.split('-').map(Number);
-  const first = new Date(year, month - 1, 1);
-  const cells = [];
-  const start = new Date(year, month - 1, 1 - first.getDay());
-  for (let i = 0; i < 42; i += 1) {
-    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    cells.push({ iso, day: d.getDate(), out: d.getMonth() !== month - 1 });
-  }
-  if (cells.slice(35).every((c) => c.out)) cells.length = 35; // 第六列整列都是下個月就不顯示
-  const shift = (n) => {
-    const d = new Date(year, month - 1 + n, 1);
-    setYm(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-  };
-  const on = (iso) => live.filter((r) => r.startDate <= iso && iso <= r.endDate);
-  const pickedRecords = on(picked);
-  return html`<section class="card" aria-label="預約月曆">
-    <div class="cal-head">
-      <b>${year} 年 ${month} 月</b>
-      <div class="cal-nav">
-        <button type="button" class="today" onClick=${() => { setYm(now.slice(0, 7)); setPicked(now); }}>今天</button>
-        <button type="button" class="prev" aria-label="上個月" onClick=${() => shift(-1)}><${Icon} name="chevron" cls="sm" /></button>
-        <button type="button" aria-label="下個月" onClick=${() => shift(1)}><${Icon} name="chevron" cls="sm" /></button>
-      </div>
-    </div>
-    <div class="cal-grid">
-      ${'日一二三四五六'.split('').map((w) => html`<span class="cal-dow" key=${w}>${w}</span>`)}
-      ${cells.map((c) => {
-        const recs = on(c.iso);
-        return html`<button type="button" key=${c.iso} aria-pressed=${String(picked === c.iso)}
-          aria-label=${`${fmtDate(c.iso)}${recs.length ? `，${recs.map((r) => r.groupName).join('、')} 已預約` : '，沒有預約'}`}
-          class=${`cal-day ${c.out ? 'out' : ''} ${c.iso === now ? 'today' : ''} ${recs.length ? 'has' : ''}`}
-          onClick=${() => setPicked(c.iso)}>
-          <span class="num">${c.day}</span>
-          <span class="cal-bars">${recs.slice(0, 3).map((r) => html`<i key=${r.id} style=${{ backgroundColor: GROUP_COLOR[r.groupName] }}></i>`)}</span>
-        </button>`;
-      })}
-    </div>
+  const on = records.filter((r) => r.status !== 'cancelled' && r.startDate <= picked && picked <= r.endDate);
+  return html`<section class="block cal-block" aria-label="預約月曆">
+    <${MonthGrid} records=${records} start=${picked} onPick=${setPicked} />
     <div class="cal-detail">
-      <div class="row between">
-        <b>${fmtDate(picked)}（週${weekday(picked)}）</b>
-        ${picked >= now ? html`<a class="btn sm primary" href=${`#/new?d=${picked}`}><${Icon} name="plus" cls="sm" />預約這天</a>` : null}
-      </div>
-      ${pickedRecords.length ? pickedRecords.map((r) => html`<a class="cal-item" key=${r.id} href=${`#/r/${r.id}`}>
-        <${Avatar} group=${r.groupName} size="sm" />
-        <span class="grow truncate"><b>${r.groupName}</b>・${fmtRange(r.startDate, r.endDate)}${r.campsite ? `・${r.campsite}` : ''}</span>
-        <${StatusPill} status=${r.status} />
-      </a>`) : html`<p class="dim small">這天沒有人預約。</p>`}
+      ${on.map((r) => html`<a class="cal-item" key=${r.id} href=${`#/r/${r.id}`}>
+        <${Avatar} group=${r.groupName} />
+        <span class="grow"><b>${r.groupName}</b><span class="dim small truncate">${fmtRange(r.startDate, r.endDate)}${r.campsite ? `，${r.campsite}` : ''}</span></span>
+        <${StatusPill} status=${r.status} /></a>`)}
+      ${!on.length ? html`<div class="row between"><p><b>${shortDate(picked)}</b> ${picked < now ? '沒有人用' : '空著'}</p>
+        ${picked >= now ? html`<a class="btn go sm" href=${`#/new?d=${picked}`}>從這天預約</a>` : null}</div>` : null}
     </div>
   </section>`;
 }
 
-function Pending({ state }) {
-  const records = state.records.filter((r) => PENDING.includes(r.status));
-  const open = state.incidents.filter((i) => !i.closed);
-  const total = records.length + open.length;
-  return html`<section class="stack tight" id="pending-section" aria-label="待處理事項">
-    <h2 class="section-title">待處理事項${total ? html`<span class="tag warn">${total} 件</span>` : null}</h2>
-    ${total === 0 ? html`<div class="allclear">
-      <span class="ic"><${Icon} name="shield" /></span>
-      <div><b>目前沒有待處理事項</b><p class="small">沒有待乾燥、待維修或未結案通報，帳篷狀態一切正常。</p></div>
-    </div>` : html`<div class="list">
-      ${records.map((r) => html`<a class="todo" key=${`r${r.id}`} href=${`#/r/${r.id}`}>
-        <span class="ic"><${Icon} name=${r.status === 'pending_dry' ? 'droplet' : 'wrench'} /></span>
-        <span class="grow"><b>${r.groupName}・${C.STATUS_LABEL[r.status]}</b>
-          <span class="dim small">${r.code}・${fmtRange(r.startDate, r.endDate)}${r.status === 'pending_dry' ? '・濕收須於返家後 5 日內乾燥' : '・修復完成後拍照確認'}</span></span>
-        <${Icon} name="chevron" cls="sm" />
-      </a>`)}
-      ${open.map((i) => html`<a class="todo" key=${`i${i.id}`} href=${`#/incident/${i.id}`}>
-        <span class="ic"><${Icon} name="alert" /></span>
-        <span class="grow"><b>${C.INCIDENT_LABEL[i.incidentType]}未結案</b>
-          <span class="dim small">${i.reporterGroup} 通報・${fmtDate(i.foundDate)}${i.cause ? `・${i.cause}` : ''}</span></span>
-        <${Icon} name="chevron" cls="sm" />
-      </a>`)}
-    </div>`}
-  </section>`;
-}
-
-const STEP_INDEX = { reserved: 0, picked_up: 1, in_use: 2, pending_dry: 2, pending_repair: 2, returned: 3, cancelled: -1 };
-
-function RecordRow({ r }) {
-  const [, m = '1', d = '1'] = r.startDate.split('-');
-  const step = STEP_INDEX[r.status];
-  const warn = PENDING.includes(r.status);
-  const past = r.status === 'returned' || r.status === 'cancelled';
-  return html`<a class=${`rec ${past ? 'past' : ''}`} href=${`#/r/${r.id}`}
-    aria-label=${`${r.groupName} ${C.TYPE_LABEL[r.recordType]} ${fmtRange(r.startDate, r.endDate)} ${C.STATUS_LABEL[r.status]}`}>
-    <span class="rec-date"><small>${Number(m)} 月</small><b>${Number(d)}</b><small>週${weekday(r.startDate)}</small></span>
-    <span class="rec-body">
-      <span class="row between">
-        <span class="row grow"><${Avatar} group=${r.groupName} />
-          <span class="grow"><b class="truncate" style="display:block">${r.groupName}</b>
-            <span class="dim tiny truncate" style="display:block">${C.TYPE_LABEL[r.recordType]}${r.depositPaid ? '・已付訂金' : ''}</span></span></span>
-        <${StatusPill} status=${r.status} />
-      </span>
-      <span class="rec-meta">
-        <span><${Icon} name="calendar" cls="sm" />${fmtRange(r.startDate, r.endDate)}</span>
-        ${r.campsite ? html`<span><${Icon} name="pin" cls="sm" /><span class="truncate">${r.campsite}</span></span>` : null}
-      </span>
-      ${r.companions.length ? html`<span class="row">
-        <span class="avatars">${r.companions.slice(0, 5).map((g) => html`<${Avatar} key=${g} group=${g} size="sm" />`)}</span>
-        <span class="dim tiny truncate">同行 ${r.companions.join('、')}</span>
-      </span>` : null}
-      <span class="progress" aria-hidden="true">
-        ${['預約', '領取', '使用', '歸還'].map((label, i) => html`<span key=${label} class=${step >= i ? 'on' : ''}>
-          <i style=${{ backgroundColor: step >= i ? (warn ? 'var(--warn)' : 'var(--accent)') : undefined }}></i>${label}</span>`)}
-      </span>
-      <span class="mono dim">${r.code}</span>
-    </span>
+function Trip({ r }) {
+  return html`<a class="line trip" href=${`#/r/${r.id}`}>
+    <${Avatar} group=${r.groupName} />
+    <span class="grow"><b>${fmtRange(r.startDate, r.endDate)}</b>
+      <span class="dim small truncate">${r.groupName}${r.recordType === 'all' ? '等 8 組' : r.companions.length ? `和${r.companions.join('、')}` : ''}${r.campsite ? `，${r.campsite}` : ''}</span></span>
+    ${r.status === 'reserved' && r.depositPaid ? html`<span class="tag">訂金已付</span>` : html`<${StatusPill} status=${r.status} />`}
   </a>`;
 }
 
-function Records({ state }) {
-  const [status, setStatus] = useState('all');
-  const [grp, setGrp] = useState('all');
-  const [query, setQuery] = useState('');
+function Trips({ state }) {
   const now = today();
+  const [grp, setGrp] = useState('');
+  const [query, setQuery] = useState('');
+  const [all, setAll] = useState(false);
   const q = query.trim().toLowerCase();
-  const rank = (r) => (ACTIVE.includes(r.status) ? 0 : r.status === 'reserved' && r.endDate >= now ? 1 : 2);
-  const sorted = useMemo(() => [...state.records].sort((a, b) => {
-    const ra = rank(a), rb = rank(b);
-    if (ra !== rb) return ra - rb;
-    return ra === 2 ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate);
-  }), [state.records]);
-  const shown = sorted.filter((r) => (status === 'all' || r.status === status)
-    && (grp === 'all' || r.groupName === grp || r.companions.includes(grp))
-    && (q === '' || [r.code, r.groupName, r.campsite, ...r.companions].join(' ').toLowerCase().includes(q)));
-  const filtered = status !== 'all' || grp !== 'all' || q !== '';
-  const clear = () => { setStatus('all'); setGrp('all'); setQuery(''); };
-  return html`<section class="stack tight" id="records-section" aria-label="使用紀錄">
-    <div class="row between"><h2 class="section-title">使用紀錄</h2><span class="dim small">共 ${state.records.length} 筆</span></div>
-    ${state.records.length === 0 ? html`<${Empty} title="還沒有任何使用紀錄"
-      desc="第一次使用前先登記日期；領取與歸還時再拍照清點交接，之後有爭議才能對照。"
-      actionLabel="新增第一筆預約登記" onAction=${() => { location.hash = '/new'; }} />` : html`
-      <div class="filters">
-        <div class="grid2">
-          <label class="search"><span class="sr">搜尋紀錄</span><${Icon} name="search" cls="sm" />
-            <input type="search" class="input" placeholder="搜尋編號、組別或營地" value=${query} onInput=${(e) => setQuery(e.target.value)} /></label>
-          <select class="input" aria-label="依組別篩選" value=${grp} onChange=${(e) => setGrp(e.target.value)}>
-            <option value="all">全部組別</option>${GROUPS.map((g) => html`<option key=${g} value=${g}>${g}</option>`)}
-          </select>
-        </div>
-        <div class="hscroll" role="group" aria-label="依狀態篩選">
-          ${['all', ...Object.keys(C.STATUS_LABEL)].map((s) => {
-            const count = s === 'all' ? state.records.length : state.records.filter((r) => r.status === s).length;
-            if (s !== 'all' && count === 0 && status !== s) return null;
-            return html`<button type="button" key=${s} class="chip plain" aria-pressed=${String(status === s)} onClick=${() => setStatus(s)}>
-              ${s !== 'all' ? html`<span class="dot" style=${{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: STATUS_STYLE[s].dot }}></span>` : null}
-              ${s === 'all' ? '全部狀態' : C.STATUS_LABEL[s]}<span class="count">${count}</span>
-            </button>`;
-          })}
-        </div>
-      </div>
-      ${shown.length === 0 ? html`<${Empty} title="這個篩選條件下沒有紀錄" desc="換個狀態、組別或搜尋關鍵字再試試。"
-        actionLabel=${filtered ? '清除篩選' : undefined} onAction=${clear} />`
-        : html`<div class="list">${shown.map((r) => html`<${RecordRow} key=${r.id} r=${r} />`)}</div>`}
-    `}
-  </section>`;
+  const match = (r) => (!grp || r.groupName === grp || r.companions.includes(grp))
+    && (!q || [r.code, r.groupName, r.campsite, ...r.companions].join(' ').toLowerCase().includes(q));
+  const upcoming = state.records.filter((r) => ACTIVE.includes(r.status) || (r.status === 'reserved' && r.endDate >= now)).sort(byStart);
+  const past = state.records.filter((r) => !upcoming.includes(r)).sort((a, b) => byStart(b, a));
+  const pastShown = all ? past.filter(match) : past.slice(0, RECENT);
+  if (!state.records.length) {
+    return html`<${Empty} title="還沒有人預約" desc="在月曆上點一天，就能登記第一次露營。" />`;
+  }
+  return html`
+    ${upcoming.length ? html`<section class="stack tight"><h2 class="section-title">接下來</h2>
+      <div class="lines">${upcoming.map((r) => html`<${Trip} key=${r.id} r=${r} />`)}</div></section>` : null}
+    ${past.length ? html`<section class="stack tight">
+      <div class="row between"><h2 class="section-title">之前的紀錄</h2>
+        ${past.length > RECENT || all ? html`<button type="button" class="link" aria-expanded=${String(all)} onClick=${() => { setAll(!all); setGrp(''); setQuery(''); }}>${all ? '收起來' : `看全部 ${past.length} 筆`}</button>` : null}</div>
+      ${all ? html`<div class="grid2 always">
+        <label class="search"><span class="sr">搜尋紀錄</span><${Icon} name="search" cls="sm" />
+          <input type="search" class="input" placeholder="營地或編號" value=${query} onInput=${(e) => setQuery(e.target.value)} /></label>
+        <select class="input" aria-label="依組別篩選" value=${grp} onChange=${(e) => setGrp(e.target.value)}>
+          <option value="">全部組別</option>${GROUPS.map((g) => html`<option key=${g} value=${g}>${g}</option>`)}</select></div>` : null}
+      ${pastShown.length ? html`<div class="lines">${pastShown.map((r) => html`<${Trip} key=${r.id} r=${r} />`)}</div>`
+        : html`<p class="dim">找不到符合的紀錄，換個關鍵字試試。</p>`}
+    </section>` : null}`;
 }
 
 export function Home() {
   const { state } = useApp();
   return html`<div class="home">
-    <div class="home-main">
-      <${Hero} state=${state} />
-      <section class="quick" aria-label="快速操作">
-        <a class="main" href="#/new"><${Icon} name="plus" cls="lg" />新增預約</a>
-        <a href="#/incident/new"><${Icon} name="alert" cls="lg" />異常通報</a>
-        <a href="#/rules"><${Icon} name="book" cls="lg" />管理辦法</a>
-      </section>
-      <${Pending} state=${state} />
-      <${Records} state=${state} />
-    </div>
-    <div class="home-side">
-      <${Calendar} records=${state.records} />
-    </div>
+    <${Hero} state=${state} />
+    <${Todo} state=${state} />
+    <${Calendar} records=${state.records} />
+    <div class="stack loose trips"><${Trips} state=${state} /></div>
   </div>`;
 }

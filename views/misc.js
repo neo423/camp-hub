@@ -3,18 +3,13 @@ import { html, useState, useEffect, useMemo } from '../vendor/htm-preact.js';
 import { api, isDemo, resetDemo } from '../api.js';
 import {
   C, GROUPS, useApp, useAction, today, fmtTime, money,
-  Icon, TentArt, Contour, Avatar, Field, PageHead, GroupSelect, Empty,
+  Icon, Avatar, Field, PageHead, GroupSelect, Empty,
 } from '../ui.js';
 
 // ---------- 修改紀錄 ----------
 
-const ACTION_STYLE = {
-  record_create: ['#e2ecdd', '#1c4633'], record_update: ['#fbeadd', '#8f4413'], record_delete: ['#f9e4e0', '#8c2b20'],
-  record_status: ['#dcebf7', '#24507e'], handover_pickup: ['#e0eff2', '#1f5a66'], handover_return: ['#e2ecdd', '#1c4633'],
-  photo_upload: ['#ece4f5', '#53397e'], photo_delete: ['#f9e4e0', '#8c2b20'], incident_create: ['#fbeadd', '#8f4413'],
-  incident_update: ['#fdf3d8', '#7a5b14'], incident_delete: ['#f9e4e0', '#8c2b20'], settings_update: ['#e8e4d8', '#5f6d62'],
-  campsite_create: ['#e0eff2', '#1f5a66'], campsite_update: ['#fdf3d8', '#7a5b14'], campsite_delete: ['#f9e4e0', '#8c2b20'],
-};
+const actionTone = (a) => (/delete/.test(a) ? 'danger' : /update|status/.test(a) ? 'warn' : /create|handover/.test(a) ? 'ok' : '');
+const BackToMore = () => html`<a class="back" href="#/more"><${Icon} name="chevron" cls="sm" />更多</a>`;
 
 export function Audit() {
   const { version } = useApp();
@@ -41,9 +36,9 @@ export function Audit() {
   const clear = () => { setWho(''); setKind(''); setQuery(''); setLimit(30); };
   const logs = data ? data.logs : [];
   const total = data ? data.total : 0;
-  return html`<div class="stack">
-    <${PageHead} icon="history" title="修改紀錄"
-      desc="每一次新增、修改、刪除、交接、照片與設定變更都會自動留痕，紀錄只能查看、不能修改或刪除。操作組別為使用者自行選擇。" />
+  return html`<div class="stack loose">
+    <${BackToMore} />
+    <${PageHead} title="修改紀錄" desc="誰在什麼時候改了什麼，都會自動記在這裡。" />
     <div class="filters">
       <div class="grid2 always">
         <select class="input" aria-label="依操作組別篩選修改紀錄" value=${who} onChange=${(e) => { setWho(e.target.value); setLimit(30); }}>
@@ -65,12 +60,11 @@ export function Audit() {
         <p class="dim small">共 ${total} 筆，顯示最新 ${logs.length} 筆（時間為台北時間）</p>
         <ol class="timeline">
           ${logs.map((l) => {
-            const [bg, fg] = ACTION_STYLE[l.action] || ['#e8e4d8', '#5f6d62'];
             return html`<li class="log" key=${l.id}>
               <${Avatar} group=${l.actorGroup} />
               <article>
                 <div class="meta">
-                  <span class="pill" style=${{ backgroundColor: bg, color: fg }}>${C.ACTION_LABEL[l.action] || l.action}</span>
+                  <span class=${`tag ${actionTone(l.action)}`}>${C.ACTION_LABEL[l.action] || l.action}</span>
                   <b>${l.actorGroup}</b>
                   <time><${Icon} name="clock" cls="sm" />${fmtTime(l.createdAt)}</time>
                 </div>
@@ -103,22 +97,33 @@ export function Rules() {
     ['公用時遺失', '團露或多組共用期間遺失、且無法確認責任人時，先通報並保留 7 日尋回期；逾期未尋回，由當次參與組別均分補購同規格（全員團露即 8 組均分）。若想升級規格，差額另行協議。個別使用期間遺失則由該組全額補回，不適用本條。'],
     ['退出與決議', '退出者不得要求其餘成員退款買回；其他成員有優先承接權，無人承接時，經 6 組以上同意可轉讓外部友人，價格依第 9 條折舊現值議定，承接者須同意本辦法。一般事項 5 組以上同意即可決議；修改辦法、變賣、報廢等重大事項須 6 組以上同意。'],
   ];
-  return html`<div class="stack">
-    <section class="hero">
-      <${Contour} />
-      <div class="hero-in"><div class="hero-top">
-        <div class="grow">
-          <p class="eyebrow"><${Icon} name="book" cls="sm" />8 組共同遵守</p>
-          <h1 style="font-size:clamp(22px,6vw,30px)">春山軒轅帳共同使用管理辦法</h1>
-          <p class="sub">以公平使用、共同維護、責任分明及維持成員間良好情誼為原則，讓公共裝備能夠長久使用。</p>
-          <div class="row wrap" style="margin-top:12px">${['公平使用', '共同維護', '責任分明'].map((t) => html`<span key=${t} class="hero-link" style="margin:0">${t}</span>`)}</div>
-        </div>
-        <${TentArt} />
-      </div></div>
-    </section>
+  return html`<div class="stack loose">
+    <${BackToMore} />
+    <${PageHead} title="春山軒轅帳共同使用管理辦法" desc="8 組共同遵守：公平使用、共同維護、責任分明。" />
     <ol class="rules">
-      ${rules.map(([title, body], i) => html`<li class="rule" key=${title}><span class="n">${i + 1}</span><div><h3>${title}</h3><p>${body}</p></div></li>`)}
+      ${rules.map(([title, body], i) => html`<li class="rule" key=${title}><span class="n">${i + 1}</span><div><h2>${title}</h2><p>${body}</p></div></li>`)}
     </ol>
+  </div>`;
+}
+
+// ---------- 更多 ----------
+
+export function More() {
+  const { actor, askActor } = useApp();
+  const link = (href, icon, title, desc) => html`<a class="line" href=${href}><${Icon} name=${icon} cls="lg" />
+    <span class="grow"><b>${title}</b><span class="dim small">${desc}</span></span><${Icon} name="chevron" cls="sm" /></a>`;
+  return html`<div class="stack loose">
+    <${PageHead} title="更多" />
+    <div class="lines">
+      <button type="button" class="line" onClick=${askActor}>${actor ? html`<${Avatar} group=${actor} />` : html`<${Icon} name="users" cls="lg" />`}
+        <span class="grow"><b>${actor ? `你是${actor}` : '還沒選組別'}</b><span class="dim small">${actor ? '點一下換成別組' : '選了才能預約和修改'}</span></span><${Icon} name="chevron" cls="sm" /></button>
+    </div>
+    <div class="lines">
+      ${link('#/rules', 'book', '管理辦法', '優先順序、清潔、損壞分攤')}
+      ${link('#/settings', 'sliders', '帳篷設定', '保管人、配件清單、折舊試算')}
+      ${link('#/audit', 'history', '修改紀錄', '誰在什麼時候改了什麼')}
+    </div>
+    <${InstallCard} />
   </div>`;
 }
 
@@ -138,8 +143,8 @@ function Depreciation({ settings }) {
     const ratio = Math.max(0.2, 1 - months / 60);
     return { months, ratio, value: p * ratio, share: (p * ratio * 7) / 8 };
   }, [price, bought, base]);
-  return html`<section class="card stack">
-    <h3 class="card-title"><${Icon} name="sliders" />折舊試算（管理辦法第 9 條）</h3>
+  return html`<section class="block stack">
+    <h2 class="card-title"><${Icon} name="sliders" />折舊試算（管理辦法第 9 條）</h2>
     <p class="dim small">現值＝購入價 ×（1 − 使用月數／60），最低殘值為購入價 20%；責任組只負擔其餘 7/8。</p>
     <div class="grid2">
       <${Field} label="購入價（NT$）"><input type="number" inputmode="numeric" min="0" class="input" value=${price} onInput=${(e) => setPrice(e.target.value)} /><//>
@@ -159,8 +164,8 @@ function Depreciation({ settings }) {
 function InstallCard() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   if (standalone) return null;
-  return html`<section class="card stack tight">
-    <h3 class="card-title"><${Icon} name="phone" />裝到主畫面，像 App 一樣開</h3>
+  return html`<section class="block stack tight">
+    <h2 class="card-title"><${Icon} name="phone" />裝到主畫面，像 App 一樣開</h2>
     <p class="small"><b>iPhone / iPad：</b>用 Safari 開這個網址 → 點下方「分享」按鈕 → 選「加入主畫面」。</p>
     <p class="small"><b>Mac：</b>用 Safari 開這個網址 → 選單列「檔案」→「加入 Dock」。Chrome 則是網址列右側的安裝圖示。</p>
     <p class="small"><b>Android：</b>用 Chrome 開這個網址 → 右上選單 →「加到主畫面」。</p>
@@ -184,10 +189,11 @@ export function Settings() {
     accessories: form.accessories.filter((a) => a.name.trim() !== ''),
   }), '設定已儲存');
   const reset = async () => { await resetDemo(); await refresh(); toast('示範資料已還原'); };
-  return html`<div class="stack">
-    <${PageHead} icon="sliders" title="設定" desc="保管人、購入資訊與原始配件清單，填好後首頁與交接表會自動帶入。" />
-    <section class="card stack">
-      <h3 class="card-title"><${Icon} name="tent" />保管與購入資訊</h3>
+  return html`<div class="stack loose">
+    <${BackToMore} />
+    <${PageHead} title="帳篷設定" desc="首頁和交接時會自動帶入這些資料。" />
+    <section class="block stack">
+      <h2 class="card-title"><${Icon} name="tent" />保管與購入資訊</h2>
       <div class="grid3">
         <${Field} label="保管人（平時存放處）"><${GroupSelect} label="保管人" blank="尚未決定" value=${form.custodian} onChange=${(v) => set({ custodian: v })} /><//>
         <${Field} label="購入價（NT$）" hint="供折舊試算，未填不影響登記"><input type="number" inputmode="numeric" min="0" class="input"
@@ -210,14 +216,8 @@ export function Settings() {
       <button type="button" class="btn primary" disabled=${action.busy} onClick=${save}>${action.busy ? '儲存中…' : '儲存設定'}</button>
     </section>
     <${Depreciation} settings=${s} />
-    <a class="todo plain" href="#/rules">
-      <span class="ic"><${Icon} name="book" /></span>
-      <span class="grow"><b>共用管理辦法</b><span class="dim small">保管、登記、優先順序、損壞分攤的完整規則</span></span>
-      <${Icon} name="chevron" cls="sm" />
-    </a>
-    <${InstallCard} />
-    ${isDemo ? html`<section class="card stack tight">
-      <h3 class="card-title"><${Icon} name="refresh" />示範模式</h3>
+    ${isDemo ? html`<section class="block stack tight">
+      <h2 class="card-title"><${Icon} name="refresh" />示範模式</h2>
       <p class="dim small">目前還沒接上 Google 試算表，資料只存在這台裝置的瀏覽器裡，別人看不到。</p>
       <button type="button" class="btn sm" style="justify-self:start" onClick=${reset}>還原示範資料</button>
     </section>` : null}

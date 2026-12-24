@@ -100,7 +100,7 @@ export function FindCamps() {
   }
 
   return html`<div class="stack">
-    <${PageHead} icon="search" title="找營地" desc="搜尋觀光署登記的全台露營場，看中的一鍵加進口袋名單。" />
+    <${PageHead} title="營地" desc="搜尋觀光署登記的全台露營場，看中的就加進口袋名單。" />
     <${CampTabs} current="find" />
     ${body}
   </div>`;

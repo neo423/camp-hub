@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#24583f"/><stop offset="1" stop-color="#143325"/></linearGradient></defs>
-  <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <circle cx="372" cy="150" r="38" fill="#e9a25c"/>
-  <path d="M60 372 150 250l44 58 34-40 60 104Z" fill="#f6f0dd" opacity=".22"/>
-  <path d="M256 150 420 380H92Z" fill="#f6f0dd"/>
-  <path d="M256 262 318 380H194Z" fill="#1c4633"/>
-  <path d="M256 150v-30" stroke="#f6f0dd" stroke-width="12" stroke-linecap="round"/>
-  <path d="M70 380h372" stroke="#f6f0dd" stroke-width="14" stroke-linecap="round"/>
+  <!-- 帳篷輪廓：Phosphor Icons（MIT） -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1c2b"/><stop offset=".55" stop-color="#1d3f5a"/><stop offset="1" stop-color="#3a3f45"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".8" r=".62"><stop offset="0" stop-color="#ffa63f" stop-opacity=".85"/><stop offset=".45" stop-color="#f08a2c" stop-opacity=".34"/><stop offset="1" stop-color="#f08a2c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="tent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#ffeccd"/><stop offset="1" stop-color="#ffcf8c"/></linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#2a1200" flood-opacity=".5"/></filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <g transform="translate(92 104) scale(1.28)" fill="url(#tent)" filter="url(#soft)"><path d="M255.31,188.75l-64-144A8,8,0,0,0,184,40H72a8,8,0,0,0-7.31,4.75h0l0,.12v0L.69,188.75A8,8,0,0,0,8,200H248a8,8,0,0,0,7.31-11.25ZM64,184H20.31L64,85.7Zm16,0V85.7L123.69,184Z"/></g>
 </svg>

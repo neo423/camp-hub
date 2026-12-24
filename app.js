@@ -2,10 +2,10 @@
 import { html, render, useState, useEffect, useRef, useCallback } from './vendor/htm-preact.js';
 import { api, isDemo, onState, stateVersion } from './api.js';
 import { AppCtx, GROUPS, Icon, TentArt, Avatar } from './ui.js';
-import { Home } from './views/home.js';
+import { Home, activeRecord } from './views/home.js';
 import { RecordForm, RecordDetail } from './views/record.js';
 import { IncidentForm, Incidents } from './views/incident.js';
-import { Audit, Rules, Settings } from './views/misc.js';
+import { Audit, Rules, Settings, More } from './views/misc.js';
 import { Camps, CampDetail, CampForm, campList } from './views/camps.js';
 import { FindCamps } from './views/find.js';
 
@@ -24,17 +24,18 @@ function parseRoute() {
   if (seg[0] === 'incident' && seg[1] === 'new') return { name: 'incidentNew', recordId: q.r ? Number(q.r) : null };
   if (seg[0] === 'incident' && seg[1]) return { name: 'incidentEdit', id: Number(seg[1]) };
   if (seg[0] === 'camps' && seg[1] === 'find') return { name: 'campFind' };
-  if (['camps', 'incidents', 'audit', 'rules', 'settings'].includes(seg[0])) return { name: seg[0] };
+  if (['camps', 'incidents', 'more', 'audit', 'rules', 'settings'].includes(seg[0])) return { name: seg[0] };
   return { name: 'home' };
 }
 
 const TABS = [
-  { key: 'home', href: '#/', label: '首頁', icon: 'home' },
+  { key: 'home', href: '#/', label: '帳篷', icon: 'tent', also: ['record'] },
   { key: 'camps', href: '#/camps', label: '營地', icon: 'pin', also: ['camp', 'campNew', 'campEdit', 'campFind'] },
-  { key: 'incidents', href: '#/incidents', label: '異常通報', icon: 'alert' },
-  { key: 'audit', href: '#/audit', label: '修改紀錄', icon: 'history' },
-  { key: 'settings', href: '#/settings', label: '設定', icon: 'sliders', also: ['rules'] },
+  { key: 'incidents', href: '#/incidents', label: '通報', icon: 'alert', also: ['incidentNew', 'incidentEdit'] },
+  { key: 'more', href: '#/more', label: '更多', icon: 'more', also: ['audit', 'rules', 'settings'] },
 ];
+// 填表單時收起分頁列，把底部留給「儲存」
+const FORMS = ['recordNew', 'recordEdit', 'incidentNew', 'incidentEdit', 'campNew', 'campEdit'];
 
 function readCache() {
   if (isDemo) return null;
@@ -58,15 +59,15 @@ function GroupSheet({ actor, onPick, onClose, first }) {
     <div class="sheet" role="dialog" aria-modal="true" aria-label="選擇操作組別">
       <span class="grab"></span>
       <div>
-        <h2>${first ? '歡迎，你是哪一組？' : '切換操作組別'}</h2>
-        <p class="dim small" style="margin-top:4px">選一次就會記在這台裝置上。沒有密碼；每一次新增、修改、刪除都會以這個組別留下修改紀錄。</p>
+        <h2>${first ? '你是哪一組？' : '換一組操作'}</h2>
+        <p class="dim">這台裝置會記住你的選擇。之後的新增、修改和刪除，都會用這一組的名字留下紀錄。</p>
       </div>
       <div class="who-grid">
         ${GROUPS.map((g) => html`<button type="button" key=${g} class="who" aria-pressed=${String(actor === g)} onClick=${() => onPick(g)}>
           <${Avatar} group=${g} size="xl" />${g}</button>`)}
       </div>
       ${first
-        ? html`<button type="button" class="btn ghost" onClick=${onClose}>先看看，之後再選</button>`
+        ? html`<button type="button" class="btn ghost" onClick=${onClose}>先逛逛</button>`
         : html`<button type="button" class="btn" onClick=${onClose}>關閉</button>`}
     </div>
   </div>`;
@@ -169,6 +170,7 @@ function App() {
   } else if (route.name === 'camps') view = html`<${Camps} />`;
   else if (route.name === 'campFind') view = html`<${FindCamps} />`;
   else if (route.name === 'incidents') view = html`<${Incidents} />`;
+  else if (route.name === 'more') view = html`<${More} />`;
   else if (route.name === 'audit') view = html`<${Audit} />`;
   else if (route.name === 'rules') view = html`<${Rules} />`;
   else if (route.name === 'settings') view = html`<${Settings} />`;
@@ -177,12 +179,19 @@ function App() {
   const openCount = state ? state.incidents.filter((i) => !i.closed).length : 0;
   const current = (tab) => (route.name === tab.key || (tab.also || []).includes(route.name) ? 'page' : undefined);
 
+  const tabLink = (t) => html`<a key=${t.key} href=${t.href} aria-current=${current(t)}>
+    <span class="tab-ic"><${Icon} name=${t.icon} cls="lg" fill=${Boolean(current(t))} />${t.key === 'incidents' && openCount ? html`<span class="badge" aria-label=${`${openCount} 件未結案`}>${openCount}</span>` : null}</span>${t.label}</a>`;
+
+  // 整個 App 的照片跟著帳篷狀態換；首頁看得到清晰版，其他頁只用霧面版當底
+  const active = state && activeRecord(state);
   return html`<${AppCtx.Provider} value=${ctx}>
-    <div class="shell">
+    <div class=${`shell ${FORMS.includes(route.name) ? 'form-mode' : ''}`} data-scene=${active ? active.status : 'stored'}>
+      <div class="backdrop-photo"></div>
+      ${route.name === 'home' ? html`<div class="hero-photo" key=${active ? active.status : 'stored'}></div>` : null}
       <header class="topbar"><div class="topbar-in">
         <a class="brand" href="#/" aria-label="回首頁">
-          <span class="brand-mark"><${Icon} name="tent" /></span>
-          <span class="brand-text"><b>一起露營</b><small>帳篷・營地</small></span>
+          <span class="brand-mark"><${Icon} name="tent" fill /></span>
+          <b>一起露營</b>
         </a>
         <nav class="nav" aria-label="主要分頁">
           ${TABS.map((t) => html`<a key=${t.key} href=${t.href} aria-current=${current(t)}><${Icon} name=${t.icon} cls="sm" />${t.label}
@@ -192,19 +201,19 @@ function App() {
           <button type="button" class=${`icon-btn ${syncing ? 'spin' : ''}`} aria-label="重新整理資料" onClick=${manualRefresh}><${Icon} name="refresh" /></button>
           <button type="button" class=${`actor-chip ${actor ? '' : 'empty'}`} onClick=${() => setSheet('pick')}
             aria-label=${actor ? `目前以 ${actor} 操作，點按切換` : '選擇操作組別'}>
-            ${actor ? html`<${Avatar} group=${actor} /><span class="truncate">${actor}</span>` : html`<${Icon} name="users" cls="sm" />我是誰？`}
+            ${actor ? html`<${Avatar} group=${actor} /><span class="truncate">${actor}</span>` : html`<${Icon} name="users" cls="sm" />選組別`}
           </button>
-          <a class="btn warn new-btn" href="#/new"><${Icon} name="plus" cls="sm" />新增預約</a>
+          <a class="btn go new-btn" href="#/new"><${Icon} name="plus" cls="sm" />預約帳篷</a>
         </div>
       </div></header>
-      ${!online ? html`<div class="banner off"><div><${Icon} name="alert" cls="sm" />目前離線，顯示的是上次載入的資料，暫時無法送出。</div></div>` : null}
+      ${!online ? html`<div class="banner off"><div><${Icon} name="alert" cls="sm" />目前離線。看到的是上次載入的資料，連上網路後才能儲存。</div></div>` : null}
       ${isDemo ? html`<div class="banner"><div><${Icon} name="shield" cls="sm" />示範模式：資料只存在這台裝置。接上 Google 試算表後，大家才會看到同一份資料。</div></div>` : null}
-      <main class=${`page ${route.name === 'home' ? '' : 'narrow'}`}>${view}</main>
+      <main class=${`page ${route.name === 'home' ? 'wide' : ''}`}>${view}</main>
       <nav class="tabbar" aria-label="主要分頁"><div class="tabbar-in">
-        ${TABS.map((t) => html`<a key=${t.key} href=${t.href} aria-current=${current(t)}>
-          <span class="tab-ic"><${Icon} name=${t.icon} />${t.key === 'incidents' && openCount ? html`<span class="badge">${openCount}</span>` : null}</span>${t.label}</a>`)}
+        ${TABS.slice(0, 2).map(tabLink)}
+        <a class="tab-new" href="#/new"><span><${Icon} name="plus" cls="lg" /></span>預約</a>
+        ${TABS.slice(2).map(tabLink)}
       </div></nav>
-      ${route.name === 'home' && state ? html`<a class="fab" href="#/new"><${Icon} name="plus" />預約</a>` : null}
       ${sheet ? html`<${GroupSheet} actor=${actor} first=${sheet === 'first'} onPick=${setActor} onClose=${() => setSheet(null)} />` : null}
       <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${`toast ${t.bad ? 'bad' : ''}`}>${t.text}</div>`)}</div>
     </div>

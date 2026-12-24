@@ -73,7 +73,7 @@ export function Camps() {
   const count = (v) => (v === 'all' ? all.length : all.filter((c) => c.visit === v).length);
 
   return html`<div class="stack">
-    <${PageHead} icon="pin" title="營地口袋名單" desc="大家去過或想去的營地。記下營位大小和軒轅帳放不放得下，下次選營地就不用再問一輪。">
+    <${PageHead} title="營地" desc="大家去過和想去的地方，軒轅帳放不放得下一看就知道。">
       <a class="btn primary sm" href="#/camp/new"><${Icon} name="plus" cls="sm" />新增營地</a>
     <//>
     <${CampTabs} current="camps" />
@@ -97,8 +97,8 @@ export function Camps() {
       </div>
       ${shown.length === 0 ? html`<${Empty} title="這個篩選條件下沒有營地" desc="換個縣市、狀態或關鍵字再試試。"
         actionLabel=${filtered ? '清除篩選' : undefined} onAction=${clear} />`
-        : html`<div class="list">${shown.map((c) => html`<a class="camp" key=${c.id} href=${`#/camp/${c.id}`}>
-          <span class="camp-ic"><${Icon} name="pin" /></span>
+        : html`<div class="lines">${shown.map((c) => html`<a class="camp" key=${c.id} href=${`#/camp/${c.id}`}>
+          <${Icon} name="pin" cls="lg" />
           <span class="camp-body">
             <b class="truncate">${c.name}</b>
             <span class="dim small truncate">${[c.county, c.altitude != null ? `海拔 ${c.altitude} 公尺` : '', c.pitchSize ? `營位 ${c.pitchSize}` : ''].filter(Boolean).join('・') || '尚未填寫細節'}</span>
@@ -130,9 +130,9 @@ export function CampDetail({ camp }) {
   };
   return html`<div class="stack">
     <a class="back" href="#/camps"><${Icon} name="chevron" cls="sm" />營地名單</a>
-    <section class="card stack">
+    <section class="block stack">
       <div class="row between" style="align-items:flex-start">
-        <h2 style="font-size:21px;line-height:1.35">${camp.name}</h2>
+        <h1>${camp.name}</h1>
         <a class="btn sm" href=${`#/camp/${camp.id}/edit`}>編輯</a>
       </div>
       <${Tags} camp=${camp} visits=${records.length} />
@@ -146,9 +146,9 @@ export function CampDetail({ camp }) {
         ${camp.bookingUrl ? html`<${ExtLink} href=${camp.bookingUrl} icon="calendar">訂位頁<//>` : null}
         ${camp.website ? html`<${ExtLink} href=${camp.website} icon="share">官網<//>` : null}
       </div>
-      <a class="btn primary" href=${`#/new?c=${encodeURIComponent(camp.name)}`}><${Icon} name="plus" cls="sm" />用這個營地預約帳篷</a>
+      <a class="btn go" href=${`#/new?c=${encodeURIComponent(camp.name)}`}><${Icon} name="plus" cls="sm" />用這個營地預約帳篷</a>
     </section>
-    <section class="card stack tight">
+    <section class="block stack tight">
       <h3 class="card-title"><${Icon} name="history" />這個營地的預約紀錄</h3>
       ${records.length ? records.map((r) => html`<a class="cal-item" key=${r.id} href=${`#/r/${r.id}`}>
         <${Avatar} group=${r.groupName} size="sm" />
@@ -191,9 +191,9 @@ export function CampForm({ camp }) {
   };
 
   return html`<div class="stack">
-    <${PageHead} icon="pin" title=${camp ? `編輯營地` : '新增營地'}
+    <${PageHead} title=${camp ? `編輯營地` : '新增營地'}
       desc=${camp ? '修改後會留下修改紀錄。' : '只有名稱必填，其他想到再補。'} />
-    <section class="card">
+    <section class="block">
       <${StepHead} n="1" title="哪個營地" desc="名稱請用大家平常叫的名字，預約時才對得起來。" />
       <div class="stack">
         <${Field} label="營地名稱"><input ...${text('name', 80)} placeholder="例：哇芭萊露營區" /><//>
@@ -207,7 +207,7 @@ export function CampForm({ camp }) {
         <${Field} label="電話"><input type="tel" ...${text('phone', 40)} /><//>
       </div>
     </section>
-    <section class="card">
+    <section class="block">
       <${StepHead} n="2" title="適不適合我們" desc="軒轅帳很大，營位夠不夠是選營地的關鍵。" />
       <div class="stack">
         <div class="field"><span class="label">去過了嗎</span>
@@ -233,7 +233,7 @@ export function CampForm({ camp }) {
           value=${form.note} onInput=${(e) => set({ note: e.target.value })}></textarea><//>
       </div>
     </section>
-    <section class="card">
+    <section class="block">
       <${StepHead} n="3" title="連結" desc="都可以留空。沒貼地圖連結時，會自動用名稱去 Google 地圖搜尋。" />
       <div class="stack">
         <${Field} label="Google 地圖連結"><input type="url" inputmode="url" ...${text('mapUrl', 500)} placeholder="https://maps.app.goo.gl/…" /><//>
@@ -241,10 +241,10 @@ export function CampForm({ camp }) {
         <${Field} label="官網或粉專"><input type="url" inputmode="url" ...${text('website', 500)} placeholder="https://…" /><//>
       </div>
     </section>
-    ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
     <div class="form-actions">
-      <button type="button" class="btn primary lg" disabled=${action.busy} onClick=${save}>${action.busy ? '儲存中…' : camp ? '儲存修改' : '加入名單'}</button>
+      ${action.error ? html`<p class="error" role="alert">${action.error}</p>` : null}
       <button type="button" class="btn lg" disabled=${action.busy} onClick=${() => done(camp && camp.id)}>取消</button>
+      <button type="button" class="btn go lg" disabled=${action.busy} onClick=${save}>${action.busy ? '儲存中…' : camp ? '儲存修改' : '加入名單'}</button>
     </div>
   </div>`;
 }
